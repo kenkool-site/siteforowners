@@ -22,7 +22,9 @@ export function OwnerMemoriesReviewQueue({ eventId, mode, initialLive, initialFl
   const tabs: Tab[] = mode === "auto_publish" ? ["live", "flagged", "removed"] : ["pending", "flagged", "published", "rejected"];
   const current = lists[tab];
   const selectedItems = useMemo(() => current.filter((item) => selected.has(item.id)), [current, selected]);
-  const viewerMedia = useMemo(() => current.map(toPublicMemoryMedia), [current]);
+  // Hosts review clips at full quality: always the R2 original, never Stream's
+  // compressed adaptive copy (guests keep that one for instant starts).
+  const viewerMedia = useMemo(() => current.map((item) => ({ ...toPublicMemoryMedia(item), adaptiveVideo: false })), [current]);
 
   async function act(action: Action, items: MemoryMedia[]) {
     if (!items.length) return;
@@ -65,7 +67,7 @@ export function OwnerMemoriesReviewQueue({ eventId, mode, initialLive, initialFl
   }
 
   return <main className="min-h-screen bg-[#F7F4F8] px-4 py-6 text-[#2B2231] sm:px-6 sm:py-10">
-    <MemoryMediaViewer media={viewerMedia} openId={openId} onOpen={setOpenId} imageSrc={(id, variant) => `${mediaBasePath}/${id}/${variant}`} adaptiveSrc={(id) => `${mediaBasePath}/${id}/adaptive`} />
+    <MemoryMediaViewer media={viewerMedia} openId={openId} onOpen={setOpenId} imageSrc={(id, variant) => `${mediaBasePath}/${id}/${variant}`} />
     <div className="mx-auto max-w-6xl">
       {backHref && <Link href={backHref} className="text-sm font-semibold text-[#6D456F] underline underline-offset-4">{t("back")}</Link>}
       <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"><div><h1 className="font-[family-name:var(--font-fraunces)] text-4xl font-medium tracking-[-0.03em]">{t("title")}</h1><p className="mt-2 text-sm text-[#675d6a]">{t("subtitle")}</p></div><button type="button" disabled={busy} onClick={() => void download()} className="min-h-11 rounded-md border border-[#6D456F] bg-white px-4 py-2 text-sm font-semibold text-[#55405a]">{t("downloadAll")}</button></div>
