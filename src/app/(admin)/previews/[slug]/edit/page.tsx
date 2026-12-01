@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { VerticalSiteEditor } from "../../../clients/[tenantId]/edit/VerticalSiteEditor";
 import type { DepositSettingsState } from "@/app/site/[slug]/admin/services/DepositEditor";
+import { normalizePendingBookingSnapshot } from "@/lib/pending-booking-settings";
 
 const DEFAULT_DEPOSIT: DepositSettingsState = {
   deposit_required: false,
@@ -35,12 +36,14 @@ async function getData(slug: string) {
   // tenant-scoped fields (booking_mode, notification_email) live on the
   // previews row until activation; surface them through the synthetic
   // tenant so SiteEditor's existing initializers pick them up unchanged.
+  const pendingBooking = normalizePendingBookingSnapshot(preview.pending_booking_settings);
   const tenantData = tenant || {
     id: `preview-${slug}`,
     business_name: preview.business_name,
     subdomain: null,
     booking_mode: preview.booking_mode || "in_site_only",
     email: preview.notification_email || null,
+    checkout_mode: pendingBooking?.checkout_mode ?? "mockup",
   };
 
   // Deposit settings: canonical home is booking_settings (when a tenant

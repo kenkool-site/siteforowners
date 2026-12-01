@@ -11,6 +11,7 @@ import {
   normalizeGalleryVideoTitle as normalizeGalleryVideoTitleValue,
 } from "@/lib/video/gallery-video";
 import { mergeGeneratedCopy } from "@/lib/generated-copy-merge";
+import { normalizePendingBookingSnapshot } from "@/lib/pending-booking-settings";
 import { validateHomeServicesConfigUpdate } from "@/lib/home-services/editor-validation";
 import { revalidateTenantSite } from "@/lib/revalidate-tenant-site";
 
@@ -165,6 +166,16 @@ export async function POST(request: NextRequest) {
         allowed.booking_mode = updateFields.booking_mode;
       if (updateFields.notification_email !== undefined)
         allowed.notification_email = updateFields.notification_email;
+      if (updateFields.pending_booking_settings !== undefined) {
+        const snapshot = normalizePendingBookingSnapshot(updateFields.pending_booking_settings);
+        if (!snapshot) {
+          return NextResponse.json(
+            { error: "Validation failed", errors: [{ field: "pending_booking_settings", reason: "must be an object" }] },
+            { status: 400 },
+          );
+        }
+        allowed.pending_booking_settings = snapshot;
+      }
     }
 
     // Handle generated_copy updates (merge, don't replace)

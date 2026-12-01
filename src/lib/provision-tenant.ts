@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { pendingBookingInsertExtras } from "@/lib/pending-booking-settings";
 
 /** Preview-only "pending" settings the founder configures before activation. */
 export interface PreviewPendingSettings {
@@ -71,8 +72,45 @@ export function buildBookingSettingsRow(
   };
 }
 
-const PENDING_COLUMNS =
+const LEGACY_PENDING_COLUMNS =
   "business_name, booking_mode, notification_email, deposit_required, deposit_mode, deposit_value, deposit_cashapp, deposit_zelle, deposit_other_label, deposit_other_value";
+
+const PENDING_COLUMNS = `${LEGACY_PENDING_COLUMNS}, pending_booking_settings`;
+
+interface PreviewPendingRow extends PreviewPendingSettings {
+  pending_booking_settings?: unknown;
+}
+
+function isMissingPendingColumn(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  const message = error.message ?? "";
+  return (
+    error.code === "42703" ||
+    error.code === "PGRST204" ||
+    (/pending_booking_settings/.test(message) && /does not exist|schema cache/i.test(message))
+  );
+}
+
+async function loadPreviewPending(
+  supabase: SupabaseClient,
+  slug: string,
+): Promise<PreviewPendingRow | null> {
+  const withSnapshot = await supabase
+    .from("previews")
+    .select(PENDING_COLUMNS)
+    .eq("slug", slug)
+    .maybeSingle();
+  if (!withSnapshot.error) return (withSnapshot.data as PreviewPendingRow | null) ?? null;
+  if (!isMissingPendingColumn(withSnapshot.error)) throw withSnapshot.error;
+
+  const legacy = await supabase
+    .from("previews")
+    .select(LEGACY_PENDING_COLUMNS)
+    .eq("slug", slug)
+    .maybeSingle();
+  if (legacy.error) throw legacy.error;
+  return (legacy.data as PreviewPendingRow | null) ?? null;
+}
 
 export interface ProvisionArgs {
   previewSlug: string;
@@ -97,13 +135,9 @@ export async function provisionTenantFromPreview(
   supabase: SupabaseClient,
   args: ProvisionArgs,
 ): Promise<{ tenantId: string }> {
-  const { data: pending } = await supabase
-    .from("previews")
-    .select(PENDING_COLUMNS)
-    .eq("slug", args.previewSlug)
-    .maybeSingle();
+  const pending = await loadPreviewPending(supabase, args.previewSlug);
 
-  const p = (pending as PreviewPendingSettings | null) ?? {
+  const p = pending ?? {
     business_name: null, booking_mode: null, notification_email: null,
     deposit_required: null, deposit_mode: null, deposit_value: null,
     deposit_cashapp: null, deposit_zelle: null, deposit_other_label: null, deposit_other_value: null,
@@ -130,6 +164,16 @@ export async function provisionTenantFromPreview(
     .maybeSingle();
 
   let tenantId: string;
+  const nowIso = new Date().toISOString();
+  // Calendar snapshot is applied only on the first insert. Updating an existing
+  // demo or paying client keeps the booking calendar and checkout mode it already has.
+  const insertExtras = existing?.id
+    ? null
+    : pendingBookingInsertExtras(p.pending_booking_settings);
+  const tenantRow = insertExtras?.checkoutMode
+    ? { ...row, checkout_mode: insertExtras.checkoutMode }
+    : row;
+
   if (existing?.id) {
     const { data, error } = await supabase
       .from("tenants")
@@ -142,7 +186,7 @@ export async function provisionTenantFromPreview(
   } else {
     const { data, error } = await supabase
       .from("tenants")
-      .insert(row)
+      .insert(tenantRow)
       .select("id")
       .single();
     if (error) throw error;
@@ -152,7 +196,10 @@ export async function provisionTenantFromPreview(
   await supabase
     .from("booking_settings")
     .upsert(
-      buildBookingSettingsRow(tenantId, args.previewSlug, p, new Date().toISOString()),
+      {
+        ...buildBookingSettingsRow(tenantId, args.previewSlug, p, nowIso),
+        ...(insertExtras?.booking ?? {}),
+      },
       { onConflict: "tenant_id" },
     );
 
