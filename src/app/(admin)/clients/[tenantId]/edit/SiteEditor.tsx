@@ -28,6 +28,8 @@ import { FounderUpdatesPanel } from "./FounderUpdatesPanel";
 import { buildLandingSlug } from "@/lib/seo-landing";
 import { buildSocialLinksPayload, socialLinkToDisplayValue } from "@/lib/social-links";
 import { persistedServiceDescription } from "@/lib/service-description";
+import { normalizePendingBookingSnapshot } from "@/lib/pending-booking-settings";
+import { DuplicatePreviewButton } from "@/app/(admin)/previews/DuplicatePreviewButton";
 
 export interface SiteEditorProps {
   tenant: Record<string, unknown>;
@@ -271,6 +273,9 @@ export function SiteEditor({ tenant, preview, initialDeposit }: SiteEditorProps)
   const tenantId = tenant.id as string;
   const isRealTenant = !tenantId.startsWith("preview-");
   const previewSlugStr = preview.slug as string;
+  const pendingBooking = isRealTenant
+    ? null
+    : normalizePendingBookingSnapshot(preview.pending_booking_settings);
   const previewHours = (preview.hours || {}) as Record<string, { open: string; close: string; closed?: boolean }>;
 
   const defaultWorkingHours: Record<string, { open: string; close: string } | null> = {};
@@ -285,11 +290,14 @@ export function SiteEditor({ tenant, preview, initialDeposit }: SiteEditorProps)
     }
   }
 
-  const [workingHours, setWorkingHours] = useState<Record<string, { open: string; close: string } | null>>(defaultWorkingHours);
-  const [slotDuration, setSlotDuration] = useState(60);
-  const [bufferMinutes, setBufferMinutes] = useState(0);
-  const [maxPerSlot, setMaxPerSlot] = useState(1);
-  const [blockedDates, setBlockedDates] = useState<string[]>([]);
+  const [workingHours, setWorkingHours] = useState<Record<string, { open: string; close: string } | null>>(
+    pendingBooking?.working_hours ?? defaultWorkingHours,
+  );
+  const [slotDuration, setSlotDuration] = useState(pendingBooking?.slot_duration ?? 60);
+  const [bufferMinutes, setBufferMinutes] = useState(pendingBooking?.buffer_minutes ?? 0);
+  const [maxPerSlot, setMaxPerSlot] = useState(pendingBooking?.max_per_slot ?? 1);
+  const advanceDays = pendingBooking?.advance_days ?? 14;
+  const [blockedDates, setBlockedDates] = useState<string[]>(pendingBooking?.blocked_dates ?? []);
   const [bookingSettingsLoaded, setBookingSettingsLoaded] = useState(false);
   const [savingBooking, setSavingBooking] = useState(false);
 
@@ -313,6 +321,33 @@ export function SiteEditor({ tenant, preview, initialDeposit }: SiteEditorProps)
   const saveBookingSettings = async () => {
     setSavingBooking(true);
     try {
+      if (!isRealTenant) {
+        const res = await fetch("/api/update-site", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            slug,
+            updates: {
+              pending_booking_settings: {
+                slot_duration: slotDuration,
+                buffer_minutes: bufferMinutes,
+                max_per_slot: maxPerSlot,
+                advance_days: advanceDays,
+                working_hours: workingHours,
+                blocked_dates: blockedDates,
+                checkout_mode: checkoutMode,
+              },
+            },
+          }),
+        });
+        if (!res.ok) {
+          setError("Failed to save booking settings");
+          return;
+        }
+        setSaved(true);
+        setTimeout(() => setSaved(false), 3000);
+        return;
+      }
       await fetch("/api/booking-settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -830,8 +865,8 @@ export function SiteEditor({ tenant, preview, initialDeposit }: SiteEditorProps)
   return (
     <div>
       {/* Header */}
-      <div className="mb-6 flex items-center justify-between">
-        <div>
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold text-gray-900">
             Edit Site — {tenant.business_name as string}
           </h1>
@@ -841,13 +876,14 @@ export function SiteEditor({ tenant, preview, initialDeposit }: SiteEditorProps)
             </p>
           )}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           {saved && (
             <span className="text-sm font-medium text-green-600">Saved!</span>
           )}
           {error && (
             <span className="text-sm font-medium text-red-600">{error}</span>
           )}
+          <DuplicatePreviewButton slug={slug} appearance="editor" />
           <Button
             onClick={() => setShowAiPrompt(!showAiPrompt)}
             disabled={regenerating || saving}
@@ -1894,7 +1930,7 @@ export function SiteEditor({ tenant, preview, initialDeposit }: SiteEditorProps)
           </section>
 
           {/* Booking Settings — only for real tenants */}
-          {isRealTenant && bookingSettingsLoaded && (
+          {(isRealTenant || pendingBooking) && bookingSettingsLoaded && (
             <section className="rounded-xl border bg-white p-6">
               <div className="mb-4 flex items-center justify-between">
                 <h2 className="text-lg font-semibold text-gray-900">Booking Settings</h2>

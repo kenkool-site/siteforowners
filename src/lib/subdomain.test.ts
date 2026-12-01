@@ -47,6 +47,13 @@ test("pickAvailableSubdomain appends incrementing suffix when taken", () => {
   assert.equal(pickAvailableSubdomain("letstrylocs", (c) => taken.has(c)), "letstrylocs-3");
 });
 
+test("an explicit sibling slug stays available when the shorter base is taken", () => {
+  const taken = new Set(["manou-locs"]);
+  assert.equal(generateSubdomain("manou-locs2"), "manou-locs2");
+  assert.equal(pickAvailableSubdomain("manou-locs2", (c) => taken.has(c)), "manou-locs2");
+  assert.equal(pickAvailableSubdomain("manou-locs", (c) => taken.has(c)), "manou-locs-2");
+});
+
 test("pickAvailableSubdomain falls back to 'site' for empty base", () => {
   assert.equal(pickAvailableSubdomain("", () => false), "site");
 });

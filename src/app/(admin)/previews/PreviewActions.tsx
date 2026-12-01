@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { generateSubdomain } from "@/lib/subdomain";
+import { DuplicatePreviewButton } from "./DuplicatePreviewButton";
 
 interface PreviewActionsProps {
   slug: string;
@@ -101,6 +102,7 @@ export function PreviewActions({ slug, groupId, businessName, demo, converted }:
       >
         Edit
       </a>
+      <DuplicatePreviewButton slug={slug} />
       {groupId && (
         <a
           href={`/preview/compare/${groupId}`}

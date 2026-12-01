@@ -25,6 +25,7 @@ import {
 import { HomeServicesContentEditor } from "./HomeServicesContentEditor";
 import { validateHomeServicesEditorConfig, type HomeServicesEditorError } from "@/lib/home-services/editor-validation";
 import { ServiceImageControl } from "./ServiceImageControl";
+import { DuplicatePreviewButton } from "@/app/(admin)/previews/DuplicatePreviewButton";
 
 type LocaleCopyDraft = {
   hero_headline: string;
@@ -1061,8 +1062,8 @@ export function HomeServicesSiteEditor({ tenant, preview }: SiteEditorProps) {
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <div>
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold text-gray-900">
             Edit Home Services Site — {tenant.business_name as string}
           </h1>
@@ -1070,9 +1071,10 @@ export function HomeServicesSiteEditor({ tenant, preview }: SiteEditorProps) {
             <p className="mt-1 text-sm text-gray-400">{tenant.subdomain}.siteforowners.com</p>
           )}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           {saved && <span className="text-sm font-medium text-green-600">Saved!</span>}
           {error && <span className="text-sm font-medium text-red-600">{error}</span>}
+          <DuplicatePreviewButton slug={slug} appearance="editor" />
           <Button
             onClick={handleSave}
             disabled={saving}
