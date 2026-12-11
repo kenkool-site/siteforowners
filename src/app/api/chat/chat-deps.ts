@@ -1,6 +1,6 @@
 import { checkRateLimit, getClientIp, hashIp } from "@/lib/api-rate-limit";
 import { resolveTenantByHost } from "@/lib/admin-auth";
-import { readBookingUrl } from "@/lib/ai/chat-booking";
+import { readBookingUrl, readShowBooking } from "@/lib/ai/chat-booking";
 import type { ChatContextInput } from "@/lib/ai/chat-context";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSiteData, type SiteData } from "@/app/site/[slug]/getSiteData";
@@ -21,6 +21,8 @@ function contextFromSite(site: SiteData): ChatContextInput {
     phone: preview.phone ?? null,
     bookingUrl: readBookingUrl(preview),
     bookingMode: site.bookingMode,
+    businessType: preview.business_type,
+    showBooking: readShowBooking(preview),
     aiFaq: preview.ai_faq ?? null,
   };
 }
