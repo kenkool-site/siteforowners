@@ -8,25 +8,35 @@ import type { PreviewData } from "@/lib/ai/types";
 import {
   bookCtaLabel,
   bookingToolName,
+  nativeInChatBookingEnabled,
   readBookingUrl,
+  readShowBooking,
   resolveBookNowHref,
   type BookNowLink,
 } from "@/lib/ai/chat-booking";
+import type { ChatDepositSettings, WorkingHoursMap } from "@/lib/ai/chat-booking-flow";
 import type { ChatTurn } from "@/lib/ai/chat-access";
 import { consumeSseBuffer } from "@/lib/ai/chat-sse";
 import { getColors } from "@/lib/templates/get-colors";
 import { ensureReadable, isLight, readableTextColor } from "@/lib/templates/contrast";
 import {
   launcherChrome,
+  pinChatSheetScroll,
   sheetFrameFromViewport,
   type LauncherChrome,
   type SheetFrame,
 } from "./chat-widget-chrome";
+import { useChatBooking } from "./ChatBookingPanel";
 
 interface ChatWidgetProps {
   data: PreviewData;
   locale: "en" | "es";
   bookingMode: BookingModePolicy;
+  bookingHours?: WorkingHoursMap;
+  blockedDates?: string[];
+  depositSettings?: ChatDepositSettings | null;
+  /** Test hook. The sheet starts closed for visitors. */
+  initialOpen?: boolean;
 }
 
 interface ChatSurface {
@@ -38,6 +48,8 @@ interface ChatSurface {
   line: string;
   chipBorder: string;
 }
+
+const EMPTY_BLOCKED_DATES: string[] = [];
 
 const COPY = {
   en: {
@@ -56,8 +68,11 @@ const COPY = {
     bookOnSite: "Book on this page",
     bookOnline: "Book online",
     powered: "Powered by SiteForOwners AI",
+    bookNowChip: "Book now",
     greeting: (name: string) =>
       `Hi! I'm the ${name} assistant. Ask me about services, prices, policies, or booking.`,
+    greetingBook: (name: string) =>
+      `Hi! I'm the ${name} assistant. Ask me about services, prices, or policies — or tap Book now to schedule.`,
     errors: {
       rate_limited: "Too many messages. Please wait a few minutes and try again.",
       monthly_cap: "This assistant has reached its limit for the month. Please call or use Book Now.",
@@ -82,8 +97,11 @@ const COPY = {
     bookOnSite: "Reserva en esta página",
     bookOnline: "Reserva en línea",
     powered: "Con la tecnología de SiteForOwners AI",
+    bookNowChip: "Reservar",
     greeting: (name: string) =>
       `Hola, soy el asistente de ${name}. Pregúntame por servicios, precios, políticas o cómo reservar.`,
+    greetingBook: (name: string) =>
+      `Hola, soy el asistente de ${name}. Pregúntame por servicios, precios o políticas, o toca Reservar para agendar.`,
     errors: {
       rate_limited: "Demasiados mensajes. Espera unos minutos e inténtalo de nuevo.",
       monthly_cap: "Este asistente llegó a su límite del mes. Llama o usa Reservar.",
@@ -94,18 +112,41 @@ const COPY = {
   },
 } as const;
 
-export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
+export function ChatWidget({
+  data,
+  locale,
+  bookingMode,
+  bookingHours = null,
+  blockedDates = EMPTY_BLOCKED_DATES,
+  depositSettings = null,
+  initialOpen = false,
+}: ChatWidgetProps) {
   const copy = COPY[locale];
   const surface = chatSurface(data);
   const launcher = launcherChrome(data);
   const pathname = usePathname() ?? "/";
-  const book = resolveBookNowHref({
+  const bookingUrl = readBookingUrl(data);
+  const showBooking = readShowBooking(data);
+  const nativeBooking = nativeInChatBookingEnabled({
     bookingMode,
-    bookingUrl: readBookingUrl(data),
+    bookingUrl,
+    businessType: data.business_type,
+    showBooking,
+  });
+  const bookLink = resolveBookNowHref({
+    bookingMode,
+    bookingUrl,
     businessType: data.business_type,
     slug: data.slug,
     pathname,
   });
+  // Native sites book inside the chat. A hidden booking section drops the
+  // in-site link; an external scheduler link stays as it was.
+  const book = nativeBooking
+    ? null
+    : showBooking || bookLink?.external
+      ? bookLink
+      : null;
   const chips = starterChips(data.business_type, locale);
   const portrait = avatarUrl(data);
   const panelId = useId();
@@ -114,7 +155,7 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
   const sheetRef = useRef<HTMLElement>(null);
   const wasOpen = useRef(false);
 
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initialOpen);
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<ChatTurn[]>([]);
   const [streaming, setStreaming] = useState(false);
@@ -124,6 +165,23 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
     return window.matchMedia("(max-width: 767px)").matches;
   });
   const sheetFrame = useMobileSheetFrame(open && compact);
+  const booking = useChatBooking({
+    enabled: nativeBooking,
+    locale,
+    surface,
+    services: data.services,
+    workingHours: bookingHours,
+    blockedDates,
+    depositSettings,
+    policies: data.booking_policies,
+    slug: data.slug ?? "",
+    businessName: data.business_name.trim() || (locale === "es" ? "el negocio" : "the shop"),
+    phone: data.phone,
+    keyboard: compact && !!sheetFrame?.keyboard,
+  });
+  const bookingActive = booking.active;
+  const cancelBooking = booking.cancel;
+  const startBooking = booking.start;
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 767px)");
@@ -154,11 +212,13 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Escape") return;
+      if (bookingActive) cancelBooking();
+      else setOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, bookingActive, cancelBooking]);
 
   useEffect(() => {
     if (!open) return;
@@ -193,7 +253,7 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
-  }, [messages, open, streaming, error]);
+  }, [messages, open, streaming, error, bookingActive]);
 
   useEffect(() => {
     const field = inputRef.current;
@@ -293,14 +353,25 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
               className="rounded-2xl px-3.5 py-3 text-base leading-relaxed"
               style={{ background: surface.raised, color: surface.foreground }}
             >
-              {copy.greeting(name)}
+              {nativeBooking ? copy.greetingBook(name) : copy.greeting(name)}
             </p>
             <div className="flex flex-wrap gap-2">
+              {nativeBooking ? (
+                <button
+                  type="button"
+                  disabled={streaming || bookingActive}
+                  onClick={() => startBooking()}
+                  className="min-h-11 rounded-full px-3.5 text-[15px] font-semibold disabled:opacity-40"
+                  style={{ background: surface.primary, color: surface.onPrimary }}
+                >
+                  {copy.bookNowChip}
+                </button>
+              ) : null}
               {chips.map((chip) => (
                 <button
                   key={chip.label}
                   type="button"
-                  disabled={streaming}
+                  disabled={streaming || bookingActive}
                   onClick={() => send(chip.prompt)}
                   className="min-h-11 rounded-full border px-3.5 text-[15px] disabled:opacity-40"
                   style={{ borderColor: surface.chipBorder, color: surface.foreground }}
@@ -322,18 +393,37 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
                 {error}
               </p>
             ) : null}
+            {booking.body}
           </div>
 
-          {book ? (
+          {bookingActive ? booking.footer : null}
+
+          {!bookingActive && book ? (
             <div className="hidden px-4 pb-2 md:block md:px-5">
               <BookLink link={book} locale={locale} surface={surface} full />
             </div>
           ) : null}
 
+          {!bookingActive && nativeBooking ? (
+            <div className="hidden px-4 pb-2 md:block md:px-5">
+              <button
+                type="button"
+                onClick={() => startBooking()}
+                className="inline-flex w-full items-center justify-center rounded-full px-4 py-3 text-sm font-semibold"
+                style={{ background: surface.primary, color: surface.onPrimary }}
+              >
+                {copy.bookNowChip}
+              </button>
+            </div>
+          ) : null}
+
+          {bookingActive ? null : (
           <form
-            className={`shrink-0 px-4 md:px-5 md:pb-3 ${book ? "" : "pb-[max(0.75rem,env(safe-area-inset-bottom))]"}`}
+            className={`shrink-0 px-4 md:px-5 md:pb-3 ${book || nativeBooking ? "" : "pb-[max(0.75rem,env(safe-area-inset-bottom))]"}`}
             style={
-              compact && sheetFrame?.keyboard && !book ? { paddingBottom: "0.5rem" } : undefined
+              compact && sheetFrame?.keyboard && !book && !nativeBooking
+                ? { paddingBottom: "0.5rem" }
+                : undefined
             }
             onSubmit={(event) => {
               event.preventDefault();
@@ -359,12 +449,9 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
                 style={{ color: surface.foreground }}
                 onChange={(event) => setDraft(event.target.value)}
                 onFocus={() => {
-                  if (!window.matchMedia("(max-width: 767px)").matches) return;
                   // iOS scrolls the visual viewport to reveal a focused field.
                   // The sheet is already pinned to that viewport, so undo the jump.
-                  requestAnimationFrame(() => {
-                    if (document.body.style.position === "fixed") window.scrollTo(0, 0);
-                  });
+                  pinChatSheetScroll();
                 }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey) {
@@ -385,8 +472,35 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
             </div>
             <p className="mt-2 hidden text-center text-[11px] opacity-60 md:block">{copy.powered}</p>
           </form>
+          )}
 
-          {book ? (
+          {nativeBooking && !bookingActive ? (
+            <div
+              className="flex shrink-0 items-center justify-between gap-3 px-4 py-3 md:hidden"
+              style={{
+                borderTop: `1px solid ${surface.line}`,
+                paddingBottom:
+                  compact && sheetFrame?.keyboard
+                    ? "0.5rem"
+                    : "max(0.75rem, env(safe-area-inset-bottom))",
+              }}
+            >
+              <div className="min-w-0">
+                <p className="text-base font-semibold leading-tight">{copy.ready}</p>
+                <p className="truncate text-sm opacity-70">{copy.bookOnSite}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => startBooking()}
+                className="shrink-0 rounded-full px-4 py-2.5 text-[15px] font-semibold"
+                style={{ background: surface.primary, color: surface.onPrimary }}
+              >
+                {copy.bookNowChip}
+              </button>
+            </div>
+          ) : null}
+
+          {book && !bookingActive ? (
             <div
               className="flex shrink-0 items-center justify-between gap-3 px-4 py-3 md:hidden"
               style={{

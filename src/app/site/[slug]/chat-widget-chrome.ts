@@ -116,6 +116,19 @@ export function sheetFrameFromViewport(viewport: {
   return { top, bottom, height, keyboard };
 }
 
+/**
+ * Undo the jump iOS Safari applies to the visual viewport when a field
+ * inside the pinned sheet is focused. The sheet already tracks
+ * `visualViewport`, so the window scroll would hide the composer.
+ */
+export function pinChatSheetScroll(): void {
+  if (typeof window === "undefined") return;
+  if (!window.matchMedia("(max-width: 767px)").matches) return;
+  requestAnimationFrame(() => {
+    if (document.body.style.position === "fixed") window.scrollTo(0, 0);
+  });
+}
+
 function actionFill(primary: string, card: string): { bg: string; fg: string } {
   const brand = /^#[0-9a-fA-F]{6}$/.test(primary) ? primary : "";
   if (brand && contrastRatio(brand, card) >= 2.4) {

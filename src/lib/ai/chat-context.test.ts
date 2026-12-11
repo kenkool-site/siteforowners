@@ -48,7 +48,32 @@ test("tenant context quotes stored services, hours, deposit, and FAQ", () => {
   assert.match(text, /\(412\) 555-0100/);
   assert.match(text, /https:\/\/glossgenius.com\/braidsbyslim/);
   assert.match(text, /Kids under 10/);
+  assert.match(text, /Do not tell them to tap Book now in this chat/);
+  assert.doesNotMatch(text, /Tell them to tap Book now/);
   assert.doesNotMatch(text, /10:00 AM – 7:00 PM/);
+});
+
+test("native booking sites tell the assistant about the in-chat Book now button", () => {
+  const text = buildTenantContext({
+    ...base,
+    bookingUrl: null,
+    bookingMode: "in_site_only",
+    businessType: "braids",
+  });
+  assert.match(text, /tap the Book now button in the chat/);
+  assert.match(text, /Tell them to tap Book now/);
+  assert.match(text, /Do not invent a booking link/);
+});
+
+test("a hidden booking section does not offer in-chat booking", () => {
+  const text = buildTenantContext({
+    ...base,
+    bookingUrl: null,
+    bookingMode: "in_site_only",
+    showBooking: false,
+  });
+  assert.match(text, /Booking: turned off/);
+  assert.doesNotMatch(text, /tap the Book now button/);
 });
 
 test("tenant context refuses to invent missing prices, hours, and booking links", () => {
@@ -82,4 +107,5 @@ test("system prompt caches the tenant block and states the guardrails", () => {
   assert.match(system[1].text, /BraidsBySlim/);
   assert.match(CHAT_GUARDRAILS, /Never invent prices/);
   assert.match(CHAT_GUARDRAILS, /Never claim a booking/);
+  assert.match(CHAT_GUARDRAILS, /tap Book now/);
 });

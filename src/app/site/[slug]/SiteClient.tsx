@@ -66,7 +66,14 @@ export function SiteClient({
         estimateDeliveryMode="tenant"
       />
       {aiChatEnabled && data.slug ? (
-        <ChatWidget data={data} locale={locale} bookingMode={bookingMode} />
+        <ChatWidget
+          data={data}
+          locale={locale}
+          bookingMode={bookingMode}
+          bookingHours={bookingHours}
+          blockedDates={blockedDates}
+          depositSettings={depositSettings}
+        />
       ) : null}
     </div>
   );

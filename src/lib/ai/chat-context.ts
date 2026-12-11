@@ -1,4 +1,5 @@
 import type { BookingModePolicy } from "@/lib/admin-auth";
+import { nativeInChatBookingEnabled } from "@/lib/ai/chat-booking";
 import type { BusinessHours, ServiceItem } from "@/lib/ai/types";
 
 export interface ChatSystemBlock {
@@ -34,6 +35,9 @@ export interface ChatContextInput {
   phone?: string | null;
   bookingUrl?: string | null;
   bookingMode: BookingModePolicy;
+  businessType?: string | null;
+  /** section_settings.show_booking. Omitted means the booking section is visible. */
+  showBooking?: boolean;
   aiFaq?: string | null;
 }
 
@@ -53,8 +57,8 @@ Follow these rules on every reply:
 - Use only the BUSINESS FACTS in the next section. If a detail is not listed, say you don't have it and point them to the phone number or the booking page.
 - Never invent prices, services, durations, add-ons, hours, policies, or availability.
 - You cannot see the live calendar. Never say a time slot is open, closed, or held.
-- Never claim a booking, reservation, or deposit is confirmed. This chat cannot book an appointment.
-- When they want to book, follow the booking instructions in the facts. Send them to the external booking link when one is given for external booking, or to this website's Book button and booking page when booking happens on the site.
+- Never claim a booking, reservation, or deposit is confirmed. You cannot see the live calendar, and typing in this chat does not book an appointment.
+- When they want to book, follow the booking instructions in the facts. If those facts say clients tap Book now in this chat, tell them to tap that button. Otherwise send them to the external booking link when one is given, or to this website's Book button when booking happens on the site.
 - Keep answers short, warm, and in plain language. No markdown headings.
 - Reply in the same language the client uses (English or Spanish).`;
 
@@ -85,7 +89,7 @@ export function buildTenantContext(input: ChatContextInput): string {
     formatDeposit(input.deposit),
     formatLine("Address", input.address, "Address is not listed. Do not invent one."),
     formatLine("Phone", input.phone, "Phone number is not listed. Do not invent one."),
-    formatBooking(input.bookingMode, input.bookingUrl),
+    formatBooking(input),
     formatFaq(input.aiFaq),
   ];
   return sections.join("\n\n");
@@ -218,16 +222,29 @@ function formatDeposit(deposit: ChatDepositFacts | null): string {
   return `Deposit: required, ${amount}.${methodText} Sending a deposit through chat does not confirm a booking.`;
 }
 
-function formatBooking(mode: BookingModePolicy, bookingUrl?: string | null): string {
-  const url = safeBookingUrl(bookingUrl);
-  if (mode === "external_only") {
+function formatBooking(input: ChatContextInput): string {
+  const url = safeBookingUrl(input.bookingUrl);
+  if (input.showBooking === false && input.bookingMode !== "external_only" && !(input.bookingMode === "both" && url)) {
+    return "Booking: turned off on this website. Tell them to call or text the phone number. Do not invent a booking link, and do not say a booking is confirmed.";
+  }
+  if (
+    nativeInChatBookingEnabled({
+      bookingMode: input.bookingMode,
+      bookingUrl: input.bookingUrl,
+      businessType: input.businessType,
+      showBooking: input.showBooking,
+    })
+  ) {
+    return "Booking: on this website, inside this chat. Clients tap the Book now button in the chat (the label is Book now in English and Reservar in Spanish) to choose a service, an open date, and a time, then enter their name and phone. That button checks the live calendar and books the appointment. Tell them to tap Book now. Do not invent open times. Do not say a booking is confirmed yourself. Do not invent a booking link.";
+  }
+  if (input.bookingMode === "external_only") {
     if (!url) {
       return "Booking: external, but no booking link is listed. Tell them to call or text the phone number. Do not invent a link, and do not say a booking is confirmed.";
     }
-    return `Booking: external. Clients book at ${url}. Direct them to that link. Do not say a booking is confirmed, and do not invent open times.`;
+    return `Booking: external. Clients book at ${url}. Direct them to that link. Do not say a booking is confirmed, and do not invent open times. Do not tell them to tap Book now in this chat.`;
   }
-  if (mode === "both" && url) {
-    return `Booking: clients can book on this website (the Book button, which opens the site's booking page) or at the external link ${url}. Do not say a time is available or that a booking is confirmed.`;
+  if (input.bookingMode === "both" && url) {
+    return `Booking: clients can book on this website (the Book button, which opens the site's booking page) or at the external link ${url}. Direct them to that link for the external scheduler. Do not say a time is available or that a booking is confirmed. Do not tell them to tap Book now in this chat.`;
   }
   return "Booking: on this website. Clients book with the Book button, which opens the site's booking page. Do not say a time is available or that a booking is confirmed. Do not invent a booking link.";
 }

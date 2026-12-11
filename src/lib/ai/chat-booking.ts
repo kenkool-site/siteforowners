@@ -58,6 +58,38 @@ export function safeHttpUrl(value: string | null | undefined): string | null {
 }
 
 /**
+ * True only for SiteForOwners' native calendar.
+ * An external scheduler (GlossGenius, Booksy, StyleSeat, and `both` mode
+ * with a booking URL) keeps the existing outbound Book link. External-only
+ * mode, a hidden booking section, and home-services sites have no in-site
+ * calendar, so the in-chat flow stays off.
+ * `in_site_only` ignores a stored booking URL — that URL is not live.
+ */
+export function nativeInChatBookingEnabled(input: {
+  bookingMode: BookingModePolicy;
+  bookingUrl?: string | null;
+  businessType?: string | null;
+  /** `section_settings.show_booking`. Omitted means the section is visible. */
+  showBooking?: boolean;
+}): boolean {
+  if (input.showBooking === false) return false;
+  if (input.businessType === "home_services") return false;
+  if (input.bookingMode === "external_only") return false;
+  const external = safeHttpUrl(input.bookingUrl);
+  if (input.bookingMode === "both") return !external;
+  return input.bookingMode === "in_site_only";
+}
+
+/** Booking section visibility. Missing settings means the section is shown. */
+export function readShowBooking(preview: { generated_copy?: unknown }): boolean {
+  const copy = preview.generated_copy;
+  if (!copy || typeof copy !== "object" || Array.isArray(copy)) return true;
+  const settings = (copy as Record<string, unknown>).section_settings;
+  if (!settings || typeof settings !== "object" || Array.isArray(settings)) return true;
+  return (settings as Record<string, unknown>).show_booking !== false;
+}
+
+/**
  * Where the widget's Book Now control should send the visitor.
  * External booking uses booking_url. In-site booking uses the tenant /booking
  * route (or /site/{slug}/booking when the page is served from the app path).
