@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hashIp, getClientIp, trackBucket, loginTenantBucket } from "./api-rate-limit";
+import { hashIp, getClientIp, trackBucket, loginTenantBucket, aiChatBucket } from "./api-rate-limit";
 
 test("hashIp: same input → same hash", () => {
   process.env.IP_HASH_PEPPER = "test-pepper";
@@ -46,4 +46,8 @@ test("trackBucket: composes deterministic key", () => {
 
 test("loginTenantBucket: composes deterministic key", () => {
   assert.equal(loginTenantBucket("t-1"), "login_tenant:t-1");
+});
+
+test("aiChatBucket: composes deterministic key", () => {
+  assert.equal(aiChatBucket("t-1", "h-1"), "ai_chat:t-1:h-1");
 });

@@ -112,6 +112,8 @@ export interface PreviewData {
   /** Spec 4 polish — owner-defined booking terms (deposit, late, reschedule
    * rules) shown on the booking modal's schedule step. Free-form text. */
   booking_policies?: string;
+  /** Optional stylist FAQ / notes quoted by the website assistant. */
+  ai_faq?: string | null;
   products?: ProductItem[];
   booking_url?: string;
   hours?: BusinessHours;

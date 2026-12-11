@@ -2,9 +2,7 @@
 
 import { useState } from "react";
 import type { PreviewData, GeneratedCopy, SocialLinks } from "@/lib/ai/types";
-import type { ThemeColors } from "@/lib/templates/themes";
-import { THEMES_BY_VERTICAL } from "@/lib/templates/themes";
-import { lightPaletteFromBrandColors } from "@/lib/templates/brand-palette";
+import { getColors } from "@/lib/templates/get-colors";
 import type { BookingModePolicy } from "@/lib/admin-auth";
 import { detectProvider } from "@/lib/admin-bookings";
 import {
@@ -100,28 +98,6 @@ function getTemplateName(data: PreviewData): TemplateName {
     return variant as TemplateName;
   }
   return "classic";
-}
-
-function getColors(data: PreviewData): ThemeColors {
-  const copy = data.generated_copy as unknown as Record<string, unknown> | undefined;
-  const customColors = copy?.custom_colors as ThemeColors | undefined;
-  if (customColors && customColors.primary) {
-    return customColors;
-  }
-  const fromBrand = lightPaletteFromBrandColors(copy?.brand_colors);
-  if (fromBrand) {
-    return fromBrand;
-  }
-  const themes = THEMES_BY_VERTICAL[data.business_type];
-  const theme = themes?.find((t) => t.id === data.color_theme);
-  return theme?.colors ?? themes?.[0]?.colors ?? {
-    primary: "#B8860B",
-    secondary: "#FFFDD0",
-    accent: "#DAA520",
-    background: "#FFF8F0",
-    foreground: "#2D2017",
-    muted: "#F5E6D3",
-  };
 }
 
 function getLogo(data: PreviewData): string | undefined {
@@ -709,3 +685,5 @@ export function TemplateOrchestrator({
     </AnimationProvider>
   );
 }
+
+export { getColors };

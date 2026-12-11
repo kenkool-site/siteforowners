@@ -78,6 +78,7 @@ export default async function SpanishSitePage({
         bookingMode={result.bookingMode}
         depositSettings={result.depositSettings}
         isDemo={result.isDemo}
+        aiChatEnabled={result.aiChatEnabled}
       />
     </>
   );
