@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { ArrowUp, ChevronDown, X } from "lucide-react";
+import { ArrowUp, ChevronDown, MessageCircle, X } from "lucide-react";
 import type { BookingModePolicy } from "@/lib/admin-auth";
 import type { PreviewData } from "@/lib/ai/types";
 import {
@@ -16,6 +16,12 @@ import type { ChatTurn } from "@/lib/ai/chat-access";
 import { consumeSseBuffer } from "@/lib/ai/chat-sse";
 import { getColors } from "@/lib/templates/get-colors";
 import { ensureReadable, isLight, readableTextColor } from "@/lib/templates/contrast";
+import {
+  launcherChrome,
+  sheetFrameFromViewport,
+  type LauncherChrome,
+  type SheetFrame,
+} from "./chat-widget-chrome";
 
 interface ChatWidgetProps {
   data: PreviewData;
@@ -91,6 +97,7 @@ const COPY = {
 export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
   const copy = COPY[locale];
   const surface = chatSurface(data);
+  const launcher = launcherChrome(data);
   const pathname = usePathname() ?? "/";
   const book = resolveBookNowHref({
     bookingMode,
@@ -104,6 +111,7 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
   const panelId = useId();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const sheetRef = useRef<HTMLElement>(null);
   const wasOpen = useRef(false);
 
   const [open, setOpen] = useState(false);
@@ -111,7 +119,11 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
   const [messages, setMessages] = useState<ChatTurn[]>([]);
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [compact, setCompact] = useState(true);
+  const [compact, setCompact] = useState(() => {
+    if (typeof window === "undefined") return true;
+    return window.matchMedia("(max-width: 767px)").matches;
+  });
+  const sheetFrame = useMobileSheetFrame(open && compact);
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 767px)");
@@ -123,7 +135,15 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
 
   useEffect(() => {
     if (open) {
-      inputRef.current?.focus();
+      const desktop = window.matchMedia("(min-width: 768px)").matches;
+      if (desktop) {
+        inputRef.current?.focus({ preventScroll: true });
+      } else {
+        // Focusing the input on open makes iOS Safari scroll the visual
+        // viewport and hide the composer under the keyboard. Land on the
+        // dialog instead; the visitor taps the field when they want to type.
+        sheetRef.current?.focus({ preventScroll: true });
+      }
     } else if (wasOpen.current) {
       const desktop = window.matchMedia("(min-width: 768px)").matches;
       document.getElementById(desktop ? `${panelId}-desktop` : `${panelId}-mobile`)?.focus();
@@ -144,16 +164,43 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
     if (!open) return;
     const media = window.matchMedia("(max-width: 767px)");
     if (!media.matches) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const body = document.body;
+    const scrollY = window.scrollY;
+    const previous = {
+      overflow: body.style.overflow,
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      width: body.style.width,
+    };
+    body.style.overflow = "hidden";
+    body.style.position = "fixed";
+    body.style.top = `-${scrollY}px`;
+    body.style.left = "0";
+    body.style.right = "0";
+    body.style.width = "100%";
     return () => {
-      document.body.style.overflow = previous;
+      body.style.overflow = previous.overflow;
+      body.style.position = previous.position;
+      body.style.top = previous.top;
+      body.style.left = previous.left;
+      body.style.right = previous.right;
+      body.style.width = previous.width;
+      window.scrollTo(0, scrollY);
     };
   }, [open]);
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
   }, [messages, open, streaming, error]);
+
+  useEffect(() => {
+    const field = inputRef.current;
+    if (!field || !open) return;
+    field.style.height = "0px";
+    field.style.height = `${Math.min(Math.max(field.scrollHeight, 44), 96)}px`;
+  }, [draft, open, compact]);
 
   const send = (text: string) => {
     const trimmed = text.trim();
@@ -197,25 +244,35 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
       {open ? (
         <section
           id={panelId}
+          ref={sheetRef}
           role="dialog"
           aria-modal="true"
           aria-label={copy.ask}
-          className="fixed inset-x-0 bottom-0 z-[46] flex h-[min(88dvh,720px)] flex-col rounded-t-[1.75rem] shadow-2xl md:inset-x-auto md:bottom-24 md:right-5 md:h-[min(40rem,calc(100dvh-8rem))] md:w-[22.5rem] md:rounded-[1.75rem]"
+          tabIndex={-1}
+          className="fixed inset-x-0 bottom-0 z-[46] flex h-[min(88dvh,720px)] max-h-[100dvh] flex-col overflow-hidden rounded-t-[1.75rem] shadow-2xl outline-none md:inset-x-auto md:bottom-28 md:right-5 md:h-[min(40rem,calc(100dvh-9rem))] md:w-[22.5rem] md:rounded-[1.75rem]"
           style={{
             background: surface.background,
             color: surface.foreground,
             border: `1px solid ${surface.chipBorder}`,
+            ...(compact && sheetFrame
+              ? {
+                  top: "auto",
+                  bottom: `${sheetFrame.bottom}px`,
+                  height: `${sheetFrame.height}px`,
+                  maxHeight: "none",
+                }
+              : null),
           }}
         >
           <header
-            className="flex items-center gap-3 px-4 py-3.5 md:px-5"
+            className="flex shrink-0 items-center gap-3 px-4 py-3.5 md:px-5"
             style={{ borderBottom: `1px solid ${surface.line}` }}
           >
-            <Avatar name={name} src={portrait} surface={surface} />
+            <Avatar name={name} src={portrait} fill={surface.primary} ink={surface.onPrimary} size={44} />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[15px] font-semibold leading-tight">{name}</p>
-              <p className="mt-0.5 flex items-center gap-1.5 text-xs" style={{ color: surface.foreground }}>
-                <span className="inline-block h-2 w-2 rounded-full bg-[#3DDC97]" aria-hidden />
+              <p className="truncate text-[17px] font-semibold leading-tight">{name}</p>
+              <p className="mt-0.5 flex items-center gap-1.5 text-sm" style={{ color: surface.foreground }}>
+                <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#3DDC97]" aria-hidden />
                 <span>{copy.instant}</span>
                 <span className="hidden opacity-70 md:inline">· {copy.assistant}</span>
               </p>
@@ -224,16 +281,16 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
               type="button"
               onClick={() => setOpen(false)}
               aria-label={copy.close}
-              className="flex h-9 w-9 items-center justify-center rounded-full"
+              className="flex h-11 w-11 items-center justify-center rounded-full"
               style={{ background: surface.raised, color: surface.foreground }}
             >
-              <X className="h-4 w-4" />
+              <X className="h-5 w-5" />
             </button>
           </header>
 
           <div ref={listRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4 md:px-5">
             <p
-              className="rounded-2xl px-3.5 py-3 text-sm leading-relaxed"
+              className="rounded-2xl px-3.5 py-3 text-base leading-relaxed"
               style={{ background: surface.raised, color: surface.foreground }}
             >
               {copy.greeting(name)}
@@ -245,7 +302,7 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
                   type="button"
                   disabled={streaming}
                   onClick={() => send(chip.prompt)}
-                  className="min-h-11 rounded-full border px-3.5 text-sm disabled:opacity-40"
+                  className="min-h-11 rounded-full border px-3.5 text-[15px] disabled:opacity-40"
                   style={{ borderColor: surface.chipBorder, color: surface.foreground }}
                 >
                   {chip.label}
@@ -261,7 +318,7 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
               />
             ))}
             {error ? (
-              <p className="text-sm leading-snug" role="alert" style={{ color: surface.foreground }}>
+              <p className="text-base leading-snug" role="alert" style={{ color: surface.foreground }}>
                 {error}
               </p>
             ) : null}
@@ -274,7 +331,10 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
           ) : null}
 
           <form
-            className="px-4 pb-3 md:px-5"
+            className={`shrink-0 px-4 md:px-5 md:pb-3 ${book ? "" : "pb-[max(0.75rem,env(safe-area-inset-bottom))]"}`}
+            style={
+              compact && sheetFrame?.keyboard && !book ? { paddingBottom: "0.5rem" } : undefined
+            }
             onSubmit={(event) => {
               event.preventDefault();
               send(draft);
@@ -295,9 +355,17 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
                 disabled={streaming}
                 placeholder={compact ? copy.placeholderShort : copy.placeholder}
                 enterKeyHint="send"
-                className="max-h-24 min-h-10 flex-1 resize-none bg-transparent py-2 text-base outline-none placeholder:opacity-50 md:placeholder:text-inherit"
+                className="max-h-24 min-h-11 flex-1 resize-none bg-transparent py-2.5 text-base leading-snug outline-none placeholder:opacity-50 md:placeholder:text-inherit"
                 style={{ color: surface.foreground }}
                 onChange={(event) => setDraft(event.target.value)}
+                onFocus={() => {
+                  if (!window.matchMedia("(max-width: 767px)").matches) return;
+                  // iOS scrolls the visual viewport to reveal a focused field.
+                  // The sheet is already pinned to that viewport, so undo the jump.
+                  requestAnimationFrame(() => {
+                    if (document.body.style.position === "fixed") window.scrollTo(0, 0);
+                  });
+                }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey) {
                     event.preventDefault();
@@ -309,7 +377,7 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
                 type="submit"
                 aria-label={copy.send}
                 disabled={streaming || !draft.trim()}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full disabled:opacity-40"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full disabled:opacity-40"
                 style={{ background: surface.primary, color: surface.onPrimary }}
               >
                 <ArrowUp className="h-4 w-4" />
@@ -320,29 +388,30 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
 
           {book ? (
             <div
-              className="flex items-center justify-between gap-3 px-4 py-3 md:hidden"
+              className="flex shrink-0 items-center justify-between gap-3 px-4 py-3 md:hidden"
               style={{
                 borderTop: `1px solid ${surface.line}`,
-                paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))",
+                paddingBottom:
+                  compact && sheetFrame?.keyboard
+                    ? "0.5rem"
+                    : "max(0.75rem, env(safe-area-inset-bottom))",
               }}
             >
               <div className="min-w-0">
-                <p className="text-sm font-semibold leading-tight">{copy.ready}</p>
-                <p className="truncate text-xs opacity-70">{bookHint(book, locale)}</p>
+                <p className="text-base font-semibold leading-tight">{copy.ready}</p>
+                <p className="truncate text-sm opacity-70">{bookHint(book, locale)}</p>
               </div>
               <a
                 href={book.href}
                 target={book.external ? "_blank" : undefined}
                 rel={book.external ? "noopener noreferrer" : undefined}
-                className="shrink-0 rounded-full px-4 py-2.5 text-sm font-semibold"
+                className="shrink-0 rounded-full px-4 py-2.5 text-[15px] font-semibold"
                 style={{ background: surface.primary, color: surface.onPrimary }}
               >
                 {copy.bookNow}
               </a>
             </div>
-          ) : (
-            <div className="md:hidden" style={{ height: "env(safe-area-inset-bottom)" }} />
-          )}
+          ) : null}
         </section>
       ) : null}
 
@@ -353,13 +422,13 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
           aria-expanded={false}
           aria-controls={panelId}
           onClick={() => setOpen(true)}
-          className="fixed inset-x-3 z-[45] border-0 bg-transparent p-0 text-left shadow-xl md:hidden"
-          style={{ bottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
+          className="fixed inset-x-3 z-[45] border-0 bg-transparent p-0 text-left md:hidden"
+          style={{ bottom: "calc(env(safe-area-inset-bottom, 0px) + 1.25rem)" }}
         >
           <LauncherFace
             name={name}
             portrait={portrait}
-            surface={surface}
+            launcher={launcher}
             title={`${copy.ask} ${name}`}
             subtitle={copy.subtitle}
             chatLabel={copy.chat}
@@ -374,14 +443,18 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
         aria-controls={panelId}
         aria-label={open ? copy.close : `${copy.ask} ${name}`}
         onClick={() => setOpen((value) => !value)}
-        className="fixed bottom-5 right-5 z-[45] hidden items-center gap-2.5 rounded-full py-1.5 pl-1.5 pr-4 shadow-xl md:flex"
-        style={{ background: surface.primary, color: surface.onPrimary }}
+        className="fixed bottom-5 right-5 z-[45] hidden w-[min(22.5rem,calc(100vw-2.5rem))] border-0 bg-transparent p-0 text-left md:block"
       >
-        <Avatar name={name} src={portrait} surface={surface} size={40} ring={surface.onPrimary} />
-        <span className="max-w-[14rem] truncate text-sm font-semibold">
-          {copy.ask} {name}
-        </span>
-        <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
+        <LauncherFace
+          name={name}
+          portrait={portrait}
+          launcher={launcher}
+          title={`${copy.ask} ${name}`}
+          subtitle={copy.subtitle}
+          chatLabel={copy.chat}
+          showChevron
+          expanded={open}
+        />
       </button>
     </>
   );
@@ -390,34 +463,60 @@ export function ChatWidget({ data, locale, bookingMode }: ChatWidgetProps) {
 function LauncherFace({
   name,
   portrait,
-  surface,
+  launcher,
   title,
   subtitle,
   chatLabel,
+  showChevron = false,
+  expanded = false,
 }: {
   name: string;
   portrait: string | null;
-  surface: ChatSurface;
+  launcher: LauncherChrome;
   title: string;
   subtitle: string;
   chatLabel: string;
+  showChevron?: boolean;
+  expanded?: boolean;
 }) {
   return (
     <span
-      className="flex w-full items-center gap-3 rounded-full py-1 pl-1 pr-1.5"
-      style={{ background: surface.background, color: surface.foreground, border: `1px solid ${surface.chipBorder}` }}
+      className="flex w-full items-center gap-3 rounded-full py-2 pl-2 pr-2"
+      style={{
+        backgroundColor: launcher.card,
+        color: launcher.text,
+        border: `1px solid ${launcher.border}`,
+        boxShadow: launcher.shadow,
+      }}
     >
-      <Avatar name={name} src={portrait} surface={surface} />
+      <Avatar
+        name={name}
+        src={portrait}
+        fill={launcher.action}
+        ink={launcher.onAction}
+        size={48}
+        presence={launcher.online}
+        presenceRing={launcher.onlineRing}
+      />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold leading-tight">{title}</span>
-        <span className="block truncate text-xs opacity-70">{subtitle}</span>
+        <span className="block truncate text-base font-semibold leading-tight">{title}</span>
+        <span className="mt-0.5 block truncate text-sm leading-snug" style={{ color: launcher.muted }}>
+          {subtitle}
+        </span>
       </span>
       <span
-        className="rounded-full px-4 py-2 text-sm font-semibold"
-        style={{ background: surface.primary, color: surface.onPrimary }}
+        className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-4 text-[15px] font-semibold"
+        style={{ backgroundColor: launcher.action, color: launcher.onAction }}
       >
+        <MessageCircle className="h-[18px] w-[18px]" aria-hidden="true" />
         {chatLabel}
       </span>
+      {showChevron ? (
+        <ChevronDown
+          className={`h-5 w-5 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`}
+          aria-hidden="true"
+        />
+      ) : null}
     </span>
   );
 }
@@ -425,38 +524,44 @@ function LauncherFace({
 function Avatar({
   name,
   src,
-  surface,
+  fill,
+  ink,
   size = 40,
-  ring,
+  presence,
+  presenceRing,
 }: {
   name: string;
   src: string | null;
-  surface: ChatSurface;
+  fill: string;
+  ink: string;
   size?: number;
-  ring?: string;
+  presence?: string;
+  presenceRing?: string;
 }) {
   const style = {
     width: size,
     height: size,
-    background: surface.primary,
-    color: surface.onPrimary,
-    boxShadow: ring ? `0 0 0 2px ${ring}` : undefined,
+    background: fill,
+    color: ink,
   };
-  if (src) {
-    return (
-      // Tenant hero and logo URLs are arbitrary hosts, so this is not next/image.
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={src}
-        alt=""
-        className="shrink-0 rounded-full object-cover"
-        style={style}
-      />
-    );
-  }
-  return (
-    <span className="inline-flex shrink-0 items-center justify-center rounded-full text-xs font-semibold" style={style}>
+  const face = src ? (
+    // Tenant hero and logo URLs are arbitrary hosts, so this is not next/image.
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={src} alt="" className="shrink-0 rounded-full object-cover" style={style} />
+  ) : (
+    <span className="inline-flex shrink-0 items-center justify-center rounded-full text-sm font-semibold" style={style}>
       {initials(name)}
+    </span>
+  );
+  if (!presence || !presenceRing) return face;
+  return (
+    <span className="relative inline-flex shrink-0">
+      {face}
+      <span
+        className="absolute bottom-0.5 right-0.5 h-3.5 w-3.5 rounded-full"
+        style={{ backgroundColor: presence, boxShadow: `0 0 0 2.5px ${presenceRing}` }}
+        aria-hidden="true"
+      />
     </span>
   );
 }
@@ -472,7 +577,7 @@ function MessageBubble({
 }) {
   if (message.role === "assistant" && !message.content && streaming) {
     return (
-      <p className="text-sm opacity-70" aria-live="polite">
+      <p className="text-base opacity-70" aria-live="polite">
         …
       </p>
     );
@@ -481,7 +586,7 @@ function MessageBubble({
   const mine = message.role === "user";
   return (
     <p
-      className={`max-w-[88%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
+      className={`max-w-[88%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-base leading-relaxed ${
         mine ? "ml-auto" : ""
       }`}
       style={
@@ -598,6 +703,52 @@ function starterChips(businessType: string, locale: "en" | "es"): { label: strin
     { label: "Booking policy", prompt: "What are your booking policies?" },
     { label: "Hours & location", prompt: "What are your hours and where are you located?" },
   ];
+}
+
+function useMobileSheetFrame(active: boolean): SheetFrame | null {
+  const [frame, setFrame] = useState<SheetFrame | null>(null);
+
+  useEffect(() => {
+    if (!active) {
+      setFrame(null);
+      return;
+    }
+    const viewport = window.visualViewport;
+    const update = () => {
+      const next = sheetFrameFromViewport({
+        layoutHeight: window.innerHeight,
+        visibleHeight: viewport?.height ?? window.innerHeight,
+        offsetTop: viewport?.offsetTop ?? 0,
+      });
+      setFrame((current) => (sameFrame(current, next) ? current : next));
+    };
+    update();
+    viewport?.addEventListener("resize", update);
+    viewport?.addEventListener("scroll", update);
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update);
+    window.addEventListener("orientationchange", update);
+    return () => {
+      viewport?.removeEventListener("resize", update);
+      viewport?.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("orientationchange", update);
+    };
+  }, [active]);
+
+  return frame;
+}
+
+function sameFrame(current: SheetFrame | null, next: SheetFrame | null): boolean {
+  if (current === next) return true;
+  if (!current || !next) return false;
+  return (
+    current.top === next.top &&
+    current.bottom === next.bottom &&
+    current.height === next.height &&
+    current.keyboard === next.keyboard
+  );
 }
 
 function bookHint(link: BookNowLink, locale: "en" | "es"): string {
