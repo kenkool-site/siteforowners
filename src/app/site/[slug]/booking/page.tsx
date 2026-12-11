@@ -85,6 +85,7 @@ export default async function BookingPage({
         bookingMode={result.bookingMode}
         depositSettings={result.depositSettings}
         isDemo={result.isDemo}
+        aiChatEnabled={result.aiChatEnabled}
         autoOpenBooking
       />
     </>

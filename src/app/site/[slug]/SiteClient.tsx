@@ -1,9 +1,14 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { TemplateRouter } from "@/components/templates";
 import type { PreviewData } from "@/lib/ai/types";
 import type { BookingModePolicy } from "@/lib/admin-auth";
 import { DemoCtaBanner } from "./DemoCtaBanner";
+
+const ChatWidget = dynamic(() => import("./ChatWidget").then((mod) => mod.ChatWidget), {
+  ssr: false,
+});
 
 interface SiteClientProps {
   data: PreviewData;
@@ -25,6 +30,8 @@ interface SiteClientProps {
   };
   /** When true (the /booking entry point), auto-open the in-site booking flow. */
   autoOpenBooking?: boolean;
+  /** Public website assistant. Computed on the server from plan, demo, and subscription. */
+  aiChatEnabled?: boolean;
 }
 
 export function SiteClient({
@@ -38,6 +45,7 @@ export function SiteClient({
   bookingMode = "in_site_only",
   depositSettings,
   autoOpenBooking = false,
+  aiChatEnabled = false,
 }: SiteClientProps) {
   return (
     <div className="min-h-screen w-full overflow-x-hidden">
@@ -57,6 +65,9 @@ export function SiteClient({
         autoOpenBooking={autoOpenBooking}
         estimateDeliveryMode="tenant"
       />
+      {aiChatEnabled && data.slug ? (
+        <ChatWidget data={data} locale={locale} bookingMode={bookingMode} />
+      ) : null}
     </div>
   );
 }

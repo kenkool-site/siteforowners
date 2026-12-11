@@ -49,3 +49,8 @@ export function trackBucket(tenantId: string, ipHash: string): string {
 export function loginTenantBucket(tenantId: string): string {
   return `login_tenant:${tenantId}`;
 }
+
+/** Bucket key for the per-(tenant, IP) /api/chat limit. */
+export function aiChatBucket(tenantId: string, ipHash: string): string {
+  return `ai_chat:${tenantId}:${ipHash}`;
+}

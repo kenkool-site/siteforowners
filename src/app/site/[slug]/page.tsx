@@ -131,6 +131,7 @@ export default async function SitePage({
         bookingMode={result.bookingMode}
         depositSettings={result.depositSettings}
         isDemo={result.isDemo}
+        aiChatEnabled={result.aiChatEnabled}
       />
     </>
   );

@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { PreviewData } from "@/lib/ai/types";
 import type { BookingModePolicy } from "@/lib/admin-auth";
+import { isAiChatAllowed } from "@/lib/ai/chat-access";
 import { tenantUrl } from "@/lib/tenant-url";
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "https://siteforowners.com";
@@ -26,6 +27,9 @@ export interface SiteData {
   bookingMode: BookingModePolicy;
   depositSettings?: DepositSettings;
   isDemo: boolean;
+  /** Founder switch + plan/subscription gate. False when the columns are missing. */
+  aiChatEnabled: boolean;
+  aiMonthlyMsgCap: number;
   canonicalUrl: string;
   tenantHostFields: {
     custom_domain: string | null;
@@ -61,9 +65,12 @@ export async function getSiteData(slug: string): Promise<SiteData | null> {
 
   const { data: tenant } = await supabase
     .from("tenants")
-    .select("id, checkout_mode, booking_mode, is_demo, custom_domain, subdomain")
+    .select("id, checkout_mode, booking_mode, is_demo, custom_domain, subdomain, subscription_status")
     .eq("preview_slug", slug)
     .maybeSingle();
+
+  let aiChatEnabled = false;
+  let aiMonthlyMsgCap = 1500;
 
   if (tenant?.id) {
     tenantId = tenant.id as string;
@@ -74,11 +81,36 @@ export async function getSiteData(slug: string): Promise<SiteData | null> {
     if (rawBookingMode === "external_only" || rawBookingMode === "both") {
       bookingMode = rawBookingMode;
     }
-    const { data: bs } = await supabase
-      .from("booking_settings")
-      .select("working_hours, blocked_dates, deposit_required, deposit_mode, deposit_value, deposit_cashapp, deposit_zelle, deposit_other_label, deposit_other_value")
-      .eq("tenant_id", tenant.id)
-      .maybeSingle();
+    const [bsResult, aiResult] = await Promise.all([
+      supabase
+        .from("booking_settings")
+        .select("working_hours, blocked_dates, deposit_required, deposit_mode, deposit_value, deposit_cashapp, deposit_zelle, deposit_other_label, deposit_other_value")
+        .eq("tenant_id", tenant.id)
+        .maybeSingle(),
+      supabase
+        .from("tenants")
+        .select("plan, ai_chat_enabled, ai_monthly_msg_cap")
+        .eq("id", tenant.id)
+        .maybeSingle(),
+    ]);
+    if (aiResult.error) {
+      console.error("[getSiteData] ai chat columns unavailable", aiResult.error.message);
+    } else if (aiResult.data) {
+      const capRaw = aiResult.data.ai_monthly_msg_cap;
+      aiMonthlyMsgCap = typeof capRaw === "number" && Number.isFinite(capRaw) && capRaw >= 0
+        ? Math.floor(capRaw)
+        : 1500;
+      const subscriptionStatus = typeof tenant.subscription_status === "string"
+        ? tenant.subscription_status
+        : null;
+      aiChatEnabled = isAiChatAllowed({
+        ai_chat_enabled: aiResult.data.ai_chat_enabled === true,
+        is_demo: isDemo,
+        plan: typeof aiResult.data.plan === "string" ? aiResult.data.plan : null,
+        subscription_status: subscriptionStatus,
+      });
+    }
+    const bs = bsResult.data;
     bookingHours = (bs?.working_hours as BookingHoursMap) ?? null;
     blockedDates = (bs?.blocked_dates as string[] | null) ?? [];
     depositSettings = bs
@@ -111,6 +143,8 @@ export async function getSiteData(slug: string): Promise<SiteData | null> {
     bookingMode,
     depositSettings,
     isDemo,
+    aiChatEnabled,
+    aiMonthlyMsgCap,
     canonicalUrl,
     tenantHostFields,
   };
