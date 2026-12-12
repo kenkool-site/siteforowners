@@ -220,14 +220,14 @@ test("sms config uses the existing Twilio env vars and does not throw when they 
   const missingFrom = guestListSmsStatus({
     TWILIO_ACCOUNT_SID: "AC123",
     TWILIO_AUTH_TOKEN: "secret",
-  } as NodeJS.ProcessEnv);
+  } as unknown as NodeJS.ProcessEnv);
   assert.equal(missingFrom.configured, false);
   assert.match(missingFrom.message ?? "", /TWILIO_FROM/);
   assert.equal(guestListSmsStatus({
     TWILIO_ACCOUNT_SID: "AC123",
     TWILIO_AUTH_TOKEN: "secret",
     TWILIO_FROM: "+15555550100",
-  } as NodeJS.ProcessEnv).configured, true);
+  } as unknown as NodeJS.ProcessEnv).configured, true);
 });
 
 test("the sample guest list matches the reply totals used on the host screens", () => {

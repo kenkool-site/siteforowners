@@ -48,8 +48,10 @@ test("tenant context quotes stored services, hours, deposit, and FAQ", () => {
   assert.match(text, /\(412\) 555-0100/);
   assert.match(text, /https:\/\/glossgenius.com\/braidsbyslim/);
   assert.match(text, /Kids under 10/);
+  assert.match(text, /You cannot see that scheduler's live calendar/);
   assert.match(text, /Do not tell them to tap Book now in this chat/);
   assert.doesNotMatch(text, /Tell them to tap Book now/);
+  assert.doesNotMatch(text, /check_open_slots/);
   assert.doesNotMatch(text, /10:00 AM – 7:00 PM/);
 });
 
@@ -59,10 +61,15 @@ test("native booking sites tell the assistant about the in-chat Book now button"
     bookingUrl: null,
     bookingMode: "in_site_only",
     businessType: "braids",
+    timeZone: "America/New_York",
   });
   assert.match(text, /tap the Book now button in the chat/);
   assert.match(text, /Tell them to tap Book now/);
   assert.match(text, /Do not invent a booking link/);
+  assert.match(text, /check_open_slots/);
+  assert.match(text, /LIVE OPENINGS/);
+  assert.match(text, /Business clock: America\/New_York/);
+  assert.doesNotMatch(text, /cannot see that scheduler's live calendar/);
 });
 
 test("a hidden booking section does not offer in-chat booking", () => {
@@ -104,8 +111,18 @@ test("system prompt caches the tenant block and states the guardrails", () => {
   assert.equal(system[0].text, CHAT_GUARDRAILS);
   assert.equal(system[0].cache_control, undefined);
   assert.equal(system[1].cache_control?.type, "ephemeral");
+  assert.equal(system.length, 2);
   assert.match(system[1].text, /BraidsBySlim/);
   assert.match(CHAT_GUARDRAILS, /Never invent prices/);
   assert.match(CHAT_GUARDRAILS, /Never claim a booking/);
   assert.match(CHAT_GUARDRAILS, /tap Book now/);
+  assert.doesNotMatch(CHAT_GUARDRAILS, /You cannot see the live calendar/);
+});
+
+test("live openings stay outside the cached tenant block", () => {
+  const system = buildChatSystem(base, { liveOpenings: "LIVE OPENINGS\n- 4:00 PM" });
+  assert.equal(system.length, 3);
+  assert.equal(system[1].cache_control?.type, "ephemeral");
+  assert.equal(system[2].cache_control, undefined);
+  assert.match(system[2].text, /4:00 PM/);
 });

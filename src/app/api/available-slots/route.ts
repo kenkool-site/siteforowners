@@ -1,64 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { computeAvailableStarts, parseBookingTime, type WorkingHours } from "@/lib/availability";
-
-interface WorkingHoursDay {
-  open: string;  // "10:00" or "10:00 AM"
-  close: string;
-}
-
-function parseClockTime(t: string): number {
-  const amPmMatch = t.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
-  if (amPmMatch) {
-    let h = parseInt(amPmMatch[1]);
-    const m = parseInt(amPmMatch[2]);
-    if (amPmMatch[3].toUpperCase() === "PM" && h !== 12) h += 12;
-    if (amPmMatch[3].toUpperCase() === "AM" && h === 12) h = 0;
-    return h * 60 + m;
-  }
-  const [h, m] = t.split(":").map(Number);
-  return h * 60 + (m || 0);
-}
-
-function toAvailabilityWorkingHours(
-  dbHours: Record<string, WorkingHoursDay | null> | null,
-): WorkingHours {
-  const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-  const out: WorkingHours = {};
-  // Defaults if no working_hours configured: Mon-Fri 10-19, Sat 10-17, Sun closed.
-  const defaults: Record<string, { openHour: number; closeHour: number } | null> = {
-    Sunday: null,
-    Monday: { openHour: 10, closeHour: 19 },
-    Tuesday: { openHour: 10, closeHour: 19 },
-    Wednesday: { openHour: 10, closeHour: 19 },
-    Thursday: { openHour: 10, closeHour: 19 },
-    Friday: { openHour: 10, closeHour: 19 },
-    Saturday: { openHour: 10, closeHour: 17 },
-  };
-  for (const day of days) {
-    const dbDay = dbHours?.[day];
-    if (dbDay === null) {
-      out[day] = null;
-    } else if (dbDay) {
-      out[day] = {
-        // v1 hourly grid: round open UP and close DOWN so bookings never
-        // start before open or end after close, even if stored times have
-        // sub-hour minutes (e.g. "5:30 PM" close → close at 17, not 18).
-        openHour: Math.ceil(parseClockTime(dbDay.open) / 60),
-        closeHour: Math.floor(parseClockTime(dbDay.close) / 60),
-      };
-    } else {
-      out[day] = defaults[day];
-    }
-  }
-  return out;
-}
-
-function formatHour(h: number): string {
-  const period = h >= 12 ? "PM" : "AM";
-  const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12}:00 ${period}`;
-}
+import { computeAvailableStarts, parseBookingTime } from "@/lib/availability";
+import { formatSlotHour, toAvailabilityWorkingHours, type WorkingHoursDay } from "@/lib/slot-grid";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -116,5 +59,5 @@ export async function GET(request: Request) {
     blockedDates,
   });
 
-  return NextResponse.json({ slots: startHours.map(formatHour) });
+  return NextResponse.json({ slots: startHours.map(formatSlotHour) });
 }
