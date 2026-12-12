@@ -3,6 +3,7 @@ import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ChatBookingBody, ChatBookingFooter, type ChatBookingSurface } from "./ChatBookingPanel";
+import { chatFieldChrome } from "./chat-widget-chrome";
 import { emptyClientDetails } from "@/lib/ai/chat-booking-flow";
 
 (globalThis as Record<string, unknown>).React = React;
@@ -15,6 +16,11 @@ const surface: ChatBookingSurface = {
   raised: "#1C1C1C",
   line: "rgba(247,243,234,0.12)",
   chipBorder: "rgba(226,194,122,0.55)",
+  field: chatFieldChrome({
+    background: "#111111",
+    foreground: "#F7F3EA",
+    accent: "#E2C27A",
+  }),
 };
 
 const noop = () => {};
@@ -80,6 +86,14 @@ test("details step names the native booking fields and shows validation", () => 
   assert.match(html, /Enter your name/);
   assert.match(html, /Enter a phone number/);
   assert.match(html, /Enter a valid email/);
+  assert.match(html, /id="chat-book-name"/);
+  assert.match(html, /id="chat-book-phone"/);
+  assert.match(html, /id="chat-book-email"/);
+  assert.match(html, /id="chat-book-notes"/);
+  assert.match(html, new RegExp(`background:${surface.field.fill}`, "i"));
+  assert.match(html, new RegExp(`border-color:${surface.field.border}`, "i"));
+  assert.match(html, /border-width:1px/);
+  assert.doesNotMatch(html, /placeholder:opacity-50/);
 });
 
 test("confirmation card shows the booked service, date, and time", () => {

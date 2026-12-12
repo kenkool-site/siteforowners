@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { formatDuration, filterSlotsToFuture } from "@/lib/availability";
 import { cashappUrl, hasAnyMethod, normalizeCashapp, type PaymentMethods } from "@/lib/deposit-payment-methods";
 import {
@@ -23,7 +23,12 @@ import {
   type WorkingHoursMap,
 } from "@/lib/ai/chat-booking-flow";
 import type { ServiceItem } from "@/lib/ai/types";
-import { pinChatSheetScroll } from "./chat-widget-chrome";
+import {
+  CHAT_FIELD_CLASS,
+  chatControlStyle,
+  pinChatSheetScroll,
+  type ChatFieldChrome,
+} from "./chat-widget-chrome";
 
 export interface ChatBookingSurface {
   background: string;
@@ -33,6 +38,7 @@ export interface ChatBookingSurface {
   raised: string;
   line: string;
   chipBorder: string;
+  field: ChatFieldChrome;
 }
 
 type BookingStep = "service" | "date" | "time" | "details" | "review" | "done";
@@ -359,14 +365,10 @@ function DetailsStep(props: ChatBookingBodyProps) {
       <label className="block text-sm font-semibold" style={{ color: props.surface.foreground }} htmlFor="chat-book-notes">
         {copy.notes} <span className="font-normal opacity-60">({copy.optional})</span>
       </label>
-      <textarea
-        id="chat-book-notes"
-        rows={2}
+      <NotesField
         value={props.details.notes}
-        onChange={(event) => props.onDetailsChange({ ...props.details, notes: event.target.value })}
-        onFocus={() => pinChatSheetScroll()}
-        className="w-full resize-none rounded-2xl px-3.5 py-3 text-base outline-none"
-        style={fieldStyle(props.surface)}
+        surface={props.surface}
+        onChange={(notes) => props.onDetailsChange({ ...props.details, notes })}
       />
       <label className="flex items-start gap-2 text-sm leading-snug" style={{ color: props.surface.foreground }}>
         <input
@@ -769,12 +771,44 @@ function choiceStyle(surface: ChatBookingSurface, selected: boolean): { backgrou
   };
 }
 
-function fieldStyle(surface: ChatBookingSurface): { background: string; color: string; border: string } {
+function useChatFieldFocus(): {
+  focused: boolean;
+  onFocus: () => void;
+  onBlur: () => void;
+} {
+  const [focused, setFocused] = useState(false);
   return {
-    background: surface.background,
-    color: surface.foreground,
-    border: `1px solid ${surface.chipBorder}`,
+    focused,
+    onFocus: () => {
+      setFocused(true);
+      pinChatSheetScroll();
+    },
+    onBlur: () => setFocused(false),
   };
+}
+
+function NotesField({
+  value,
+  surface,
+  onChange,
+}: {
+  value: string;
+  surface: ChatBookingSurface;
+  onChange: (notes: string) => void;
+}) {
+  const focus = useChatFieldFocus();
+  return (
+    <textarea
+      id="chat-book-notes"
+      rows={2}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      onFocus={focus.onFocus}
+      onBlur={focus.onBlur}
+      className={`w-full resize-none rounded-2xl px-3.5 py-3 text-base transition-[box-shadow] duration-150 ${CHAT_FIELD_CLASS}`}
+      style={chatControlStyle(surface.field, focus.focused) as CSSProperties}
+    />
+  );
 }
 
 function Field({
@@ -798,6 +832,7 @@ function Field({
   surface: ChatBookingSurface;
   onChange: (value: string) => void;
 }) {
+  const focus = useChatFieldFocus();
   return (
     <div className="space-y-1">
       <label className="block text-sm font-semibold" htmlFor={id} style={{ color: surface.foreground }}>
@@ -809,10 +844,11 @@ function Field({
         autoComplete={autoComplete}
         inputMode={inputMode}
         onChange={(event) => onChange(event.target.value)}
-        onFocus={() => pinChatSheetScroll()}
+        onFocus={focus.onFocus}
+        onBlur={focus.onBlur}
         aria-invalid={error ? true : undefined}
-        className="min-h-11 w-full rounded-2xl px-3.5 text-base outline-none"
-        style={fieldStyle(surface)}
+        className={`min-h-11 w-full rounded-2xl px-3.5 text-base transition-[box-shadow] duration-150 ${CHAT_FIELD_CLASS}`}
+        style={chatControlStyle(surface.field, focus.focused) as CSSProperties}
       />
       {error ? (
         <p className="text-sm" role="alert" style={{ color: surface.foreground }}>
