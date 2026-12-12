@@ -17,6 +17,7 @@ import {
 import type { ChatDepositSettings, WorkingHoursMap } from "@/lib/ai/chat-booking-flow";
 import type { ChatTurn } from "@/lib/ai/chat-access";
 import { consumeSseBuffer } from "@/lib/ai/chat-sse";
+import { ChatMarkdown } from "./ChatMarkdown";
 import { getColors } from "@/lib/templates/get-colors";
 import { ensureReadable, isLight, readableTextColor } from "@/lib/templates/contrast";
 import {
@@ -37,6 +38,8 @@ interface ChatWidgetProps {
   depositSettings?: ChatDepositSettings | null;
   /** Test hook. The sheet starts closed for visitors. */
   initialOpen?: boolean;
+  /** Test hook. Visitors start with an empty thread. */
+  initialMessages?: ChatTurn[];
 }
 
 interface ChatSurface {
@@ -120,6 +123,7 @@ export function ChatWidget({
   blockedDates = EMPTY_BLOCKED_DATES,
   depositSettings = null,
   initialOpen = false,
+  initialMessages = [],
 }: ChatWidgetProps) {
   const copy = COPY[locale];
   const surface = chatSurface(data);
@@ -157,7 +161,7 @@ export function ChatWidget({
 
   const [open, setOpen] = useState(initialOpen);
   const [draft, setDraft] = useState("");
-  const [messages, setMessages] = useState<ChatTurn[]>([]);
+  const [messages, setMessages] = useState<ChatTurn[]>(initialMessages);
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [compact, setCompact] = useState(() => {
@@ -698,21 +702,25 @@ function MessageBubble({
   }
   if (!message.content) return null;
   const mine = message.role === "user";
+  if (mine) {
+    return (
+      <p
+        className="ml-auto max-w-[88%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-base leading-relaxed"
+        style={{ background: surface.primary, color: surface.onPrimary }}
+      >
+        {message.content}
+      </p>
+    );
+  }
   return (
-    <p
-      className={`max-w-[88%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-base leading-relaxed ${
-        mine ? "ml-auto" : ""
-      }`}
-      style={
-        mine
-          ? { background: surface.primary, color: surface.onPrimary }
-          : { color: surface.foreground }
-      }
-      aria-live={mine ? undefined : "polite"}
+    <div
+      className="max-w-[88%] break-words text-base leading-relaxed"
+      style={{ color: surface.foreground }}
+      aria-live="polite"
     >
-      {message.content}
-      {streaming && !mine ? <span className="ml-0.5 inline-block animate-pulse">▍</span> : null}
-    </p>
+      <ChatMarkdown text={message.content} streaming={streaming} />
+      {streaming ? <span className="ml-0.5 inline-block animate-pulse">▍</span> : null}
+    </div>
   );
 }
 

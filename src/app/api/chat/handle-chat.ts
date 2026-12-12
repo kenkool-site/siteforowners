@@ -5,8 +5,17 @@ import {
   usageMonthKey,
   type ChatTurn,
 } from "@/lib/ai/chat-access";
+import { nativeInChatBookingEnabled } from "@/lib/ai/chat-booking";
+import {
+  createCheckOpenSlotsTool,
+  formatLiveOpenings,
+  LIVE_OPENINGS_UNAVAILABLE,
+  planAvailabilityLookup,
+  type SlotLookupDay,
+  type SlotLookupRequest,
+} from "@/lib/ai/chat-availability";
 import { buildChatSystem, type ChatContextInput, type ChatSystemBlock } from "@/lib/ai/chat-context";
-import type { ChatUsage } from "./chat-stream";
+import type { ChatTool, ChatUsage } from "./chat-stream";
 
 export const AI_CHAT_WINDOW_SECONDS = 10 * 60;
 export const AI_CHAT_MAX_REQUESTS = 20;
@@ -15,6 +24,8 @@ const MAX_BODY_CHARS = 100_000;
 
 export interface ChatSite {
   tenantId: string;
+  slug: string;
+  timeZone: string;
   aiChatEnabled: boolean;
   aiMonthlyMsgCap: number;
   context: ChatContextInput;
@@ -28,9 +39,12 @@ export interface ChatDependencies {
   getClientIp: (headers: Headers) => string;
   readUsage: (tenantId: string, month: string) => Promise<number>;
   recordUsage: (tenantId: string, month: string, usage: ChatUsage) => Promise<void>;
+  now: () => Date;
+  lookupOpenSlots: (request: SlotLookupRequest) => Promise<SlotLookupDay[]>;
   streamReply: (request: {
     system: ChatSystemBlock[];
     messages: ChatTurn[];
+    tools?: ChatTool[];
     onComplete: (usage: ChatUsage) => Promise<void>;
   }) => Promise<ReadableStream<Uint8Array>>;
 }
@@ -99,11 +113,57 @@ export async function handleChatPost(request: Request, deps: ChatDependencies): 
   }
   if (used >= site.aiMonthlyMsgCap) return json("monthly_cap", 429);
 
+  const nativeBooking = nativeInChatBookingEnabled({
+    bookingMode: site.context.bookingMode,
+    bookingUrl: site.context.bookingUrl,
+    businessType: site.context.businessType,
+    showBooking: site.context.showBooking,
+  });
+  const now = deps.now();
+  let liveOpenings: string | null = null;
+  let tools: ChatTool[] | undefined;
+  if (nativeBooking) {
+    const plan = planAvailabilityLookup({
+      messages,
+      services: site.context.services,
+      timeZone: site.timeZone,
+      now,
+    });
+    if (plan) {
+      try {
+        const days = await deps.lookupOpenSlots({
+          slug: site.slug,
+          dates: plan.dates,
+          services: plan.services,
+          timeZone: site.timeZone,
+          now,
+        });
+        liveOpenings = formatLiveOpenings({
+          days,
+          timeZone: site.timeZone,
+          now,
+          timeOfDay: plan.timeOfDay,
+        });
+      } catch (error) {
+        console.error("[api/chat] availability lookup failed", error);
+        liveOpenings = LIVE_OPENINGS_UNAVAILABLE;
+      }
+    }
+    tools = [createCheckOpenSlotsTool({
+      slug: site.slug,
+      services: site.context.services,
+      timeZone: site.timeZone,
+      now: deps.now,
+      lookup: deps.lookupOpenSlots,
+    })];
+  }
+
   let stream: ReadableStream<Uint8Array>;
   try {
     stream = await deps.streamReply({
-      system: buildChatSystem(site.context),
+      system: buildChatSystem(site.context, { liveOpenings }),
       messages,
+      tools,
       onComplete: async (usage) => {
         await deps.recordUsage(site.tenantId, month, usage);
       },

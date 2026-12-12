@@ -2,9 +2,11 @@ import { checkRateLimit, getClientIp, hashIp } from "@/lib/api-rate-limit";
 import { resolveTenantByHost } from "@/lib/admin-auth";
 import { readBookingUrl, readShowBooking } from "@/lib/ai/chat-booking";
 import type { ChatContextInput } from "@/lib/ai/chat-context";
+import { inferSiteTimeZone } from "@/lib/site-clock";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSiteData, type SiteData } from "@/app/site/[slug]/getSiteData";
 import type { ChatDependencies, ChatSite } from "./handle-chat";
+import { loadOpenSlots } from "./load-open-slots";
 import { streamAnthropicReply, type ChatUsage } from "./chat-stream";
 
 function contextFromSite(site: SiteData): ChatContextInput {
@@ -23,6 +25,7 @@ function contextFromSite(site: SiteData): ChatContextInput {
     bookingMode: site.bookingMode,
     businessType: preview.business_type,
     showBooking: readShowBooking(preview),
+    timeZone: inferSiteTimeZone(preview.address),
     aiFaq: preview.ai_faq ?? null,
   };
 }
@@ -32,6 +35,8 @@ async function loadSite(slug: string): Promise<ChatSite | null> {
   if (!site?.tenantId) return null;
   return {
     tenantId: site.tenantId,
+    slug,
+    timeZone: inferSiteTimeZone(site.preview.address),
     aiChatEnabled: site.aiChatEnabled,
     aiMonthlyMsgCap: site.aiMonthlyMsgCap,
     context: contextFromSite(site),
@@ -74,5 +79,7 @@ export const chatDependencies: ChatDependencies = {
   getClientIp,
   readUsage,
   recordUsage,
+  now: () => new Date(),
+  lookupOpenSlots: loadOpenSlots,
   streamReply: streamAnthropicReply,
 };

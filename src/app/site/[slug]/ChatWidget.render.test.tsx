@@ -93,3 +93,47 @@ test("native booking opens Book now inside the chat and external booking keeps i
   assert.doesNotMatch(external, /Which service would you like/);
   assert.doesNotMatch(external, /tap Book now to schedule/);
 });
+
+test("assistant bubbles render bold, lists, and safe links without raw asterisks", () => {
+  const html = renderToStaticMarkup(
+    <ChatWidget
+      locale="en"
+      initialOpen
+      initialMessages={[
+        { role: "user", content: "Keep **this** literal" },
+        {
+          role: "assistant",
+          content: [
+            "Tap the **Book now** button, or call **(412) 789-8775**.",
+            "",
+            "- Knotless",
+            "- Locs",
+            "",
+            "Or visit https://example.com/book",
+            "Ignore [this](javascript:alert(1)) and <img src=x onerror=alert(1)>",
+          ].join("\n"),
+        },
+      ]}
+      bookingMode="external_only"
+      data={{
+        slug: "braidsbyslim",
+        business_name: "BraidsBySlim",
+        business_type: "braids",
+        color_theme: "braids_midnight",
+        template_variant: "grand",
+        services: [],
+        booking_url: "https://glossgenius.com/slim",
+      }}
+    />,
+  );
+  assert.match(html, /<strong>Book now<\/strong>/);
+  assert.match(html, /<strong>\(412\) 789-8775<\/strong>/);
+  assert.match(html, /<li>Knotless<\/li>/);
+  assert.match(html, /href="https:\/\/example.com\/book"/);
+  assert.match(html, /rel="noopener noreferrer"/);
+  assert.match(html, /Keep \*\*this\*\* literal/);
+  assert.doesNotMatch(html, /\*\*Book now\*\*/);
+  assert.doesNotMatch(html, /javascript:/);
+  assert.doesNotMatch(html, /<img/i);
+  assert.match(html, /&lt;img/);
+});

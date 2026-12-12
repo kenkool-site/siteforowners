@@ -38,6 +38,8 @@ export interface ChatContextInput {
   businessType?: string | null;
   /** section_settings.show_booking. Omitted means the booking section is visible. */
   showBooking?: boolean;
+  /** IANA zone for the business clock. Omitted outside native booking. */
+  timeZone?: string | null;
   aiFaq?: string | null;
 }
 
@@ -54,12 +56,12 @@ const DAY_ORDER = [
 export const CHAT_GUARDRAILS = `You are the website assistant for this business. Prospective clients ask about services, prices, durations, hours, policies, and how to book while the stylist is with a client.
 
 Follow these rules on every reply:
-- Use only the BUSINESS FACTS in the next section. If a detail is not listed, say you don't have it and point them to the phone number or the booking page.
+- Use only the BUSINESS FACTS and, when it is present, the LIVE OPENINGS section. If a detail is not listed, say you don't have it and point them to the phone number or the booking page.
 - Never invent prices, services, durations, add-ons, hours, policies, or availability.
-- You cannot see the live calendar. Never say a time slot is open, closed, or held.
-- Never claim a booking, reservation, or deposit is confirmed. You cannot see the live calendar, and typing in this chat does not book an appointment.
+- Never say an appointment time is open unless the booking facts give you that exact time from the live calendar. Weekly hours are the schedule, not proof that a slot is free. If this business has no live calendar, do not guess.
+- Never claim a booking, reservation, or deposit is confirmed. Typing in this chat does not book an appointment.
 - When they want to book, follow the booking instructions in the facts. If those facts say clients tap Book now in this chat, tell them to tap that button. Otherwise send them to the external booking link when one is given, or to this website's Book button when booking happens on the site.
-- Keep answers short, warm, and in plain language. No markdown headings.
+- Keep answers short, warm, and in plain language. You may use **bold** for a button name or phone number, and short lists. No markdown headings and no HTML.
 - Reply in the same language the client uses (English or Spanish).`;
 
 /**
@@ -67,8 +69,11 @@ Follow these rules on every reply:
  * The tenant facts block carries the prompt-cache breakpoint so repeat
  * questions for the same business reuse that prefix.
  */
-export function buildChatSystem(input: ChatContextInput): ChatSystemBlock[] {
-  return [
+export function buildChatSystem(
+  input: ChatContextInput,
+  extras?: { liveOpenings?: string | null },
+): ChatSystemBlock[] {
+  const blocks: ChatSystemBlock[] = [
     { type: "text", text: CHAT_GUARDRAILS },
     {
       type: "text",
@@ -76,6 +81,9 @@ export function buildChatSystem(input: ChatContextInput): ChatSystemBlock[] {
       cache_control: { type: "ephemeral" },
     },
   ];
+  const live = extras?.liveOpenings?.trim();
+  if (live) blocks.push({ type: "text", text: live });
+  return blocks;
 }
 
 export function buildTenantContext(input: ChatContextInput): string {
@@ -235,16 +243,17 @@ function formatBooking(input: ChatContextInput): string {
       showBooking: input.showBooking,
     })
   ) {
-    return "Booking: on this website, inside this chat. Clients tap the Book now button in the chat (the label is Book now in English and Reservar in Spanish) to choose a service, an open date, and a time, then enter their name and phone. That button checks the live calendar and books the appointment. Tell them to tap Book now. Do not invent open times. Do not say a booking is confirmed yourself. Do not invent a booking link.";
+    const zone = input.timeZone?.trim() ? ` Business clock: ${input.timeZone.trim()}.` : "";
+    return `Booking: on this website, inside this chat. Clients tap the Book now button in the chat (the label is Book now in English and Reservar in Spanish) to choose a service, an open date, and a time, then enter their name and phone. That button checks the live calendar and books the appointment.${zone} You can quote live open times when they are listed in LIVE OPENINGS or returned by check_open_slots. If a lookup lists no open times, say so. Tell them to tap Book now to lock a time in. Do not invent open times. Do not say a booking is confirmed yourself. Do not invent a booking link.`;
   }
   if (input.bookingMode === "external_only") {
     if (!url) {
-      return "Booking: external, but no booking link is listed. Tell them to call or text the phone number. Do not invent a link, and do not say a booking is confirmed.";
+      return "Booking: external, but no booking link is listed. Tell them to call or text the phone number. You cannot see that scheduler's live calendar. Do not invent a link, and do not say a booking is confirmed.";
     }
-    return `Booking: external. Clients book at ${url}. Direct them to that link. Do not say a booking is confirmed, and do not invent open times. Do not tell them to tap Book now in this chat.`;
+    return `Booking: external. Clients book at ${url}. Direct them to that link. You cannot see that scheduler's live calendar. Do not say a booking is confirmed, and do not invent open times. Do not tell them to tap Book now in this chat.`;
   }
   if (input.bookingMode === "both" && url) {
-    return `Booking: clients can book on this website (the Book button, which opens the site's booking page) or at the external link ${url}. Direct them to that link for the external scheduler. Do not say a time is available or that a booking is confirmed. Do not tell them to tap Book now in this chat.`;
+    return `Booking: clients can book on this website (the Book button, which opens the site's booking page) or at the external link ${url}. Direct them to that link for the external scheduler. You cannot see that scheduler's live calendar. Do not say a time is available or that a booking is confirmed. Do not tell them to tap Book now in this chat.`;
   }
   return "Booking: on this website. Clients book with the Book button, which opens the site's booking page. Do not say a time is available or that a booking is confirmed. Do not invent a booking link.";
 }
