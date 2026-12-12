@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { PreviewData } from "@/lib/ai/types";
 import { contrastRatio, isLight } from "@/lib/templates/contrast";
-import { LAUNCHER_INK, LAUNCHER_IVORY, launcherChrome, sheetFrameFromViewport } from "./chat-widget-chrome";
+import {
+  chatControlStyle,
+  chatFieldChrome,
+  LAUNCHER_INK,
+  LAUNCHER_IVORY,
+  launcherChrome,
+  sheetFrameFromViewport,
+} from "./chat-widget-chrome";
 
 function preview(overrides: Partial<PreviewData>): PreviewData {
   return {
@@ -98,4 +105,47 @@ test("a short toolbar gap is not treated as the keyboard", () => {
   assert.equal(toolbar.bottom, 80);
   assert.equal(toolbar.height, 634);
   assert.equal(toolbar.top, 86);
+});
+
+test("light chat fields are white with a crisp border and readable placeholder", () => {
+  const field = chatFieldChrome({
+    background: "#FAF6F1",
+    foreground: "#2A1F1A",
+    accent: "#C9A96E",
+  });
+  assert.equal(field.fill, "#FFFFFF");
+  assert.ok(contrastRatio(field.border, field.fill) >= 4.5);
+  assert.ok(contrastRatio(field.placeholder, field.fill) >= 4.5);
+  assert.ok(contrastRatio(field.text, field.fill) >= 4.5);
+  assert.notEqual(field.placeholder.toLowerCase(), field.text.toLowerCase());
+  assert.equal(field.accent.toLowerCase(), "#c9a96e");
+  assert.match(field.focusShadow, /inset 0 0 0 3px #C9A96E/);
+  // Pale gold fails on white, so the idle send icon stays the dark text color.
+  assert.equal(field.icon, field.text);
+
+  const resting = chatControlStyle(field, false);
+  assert.equal(resting.background, "#FFFFFF");
+  assert.equal(resting.borderWidth, 1);
+  assert.equal(resting.boxShadow, undefined);
+  const focused = chatControlStyle(field, true);
+  assert.equal(focused.borderColor, field.border);
+  assert.match(focused.boxShadow ?? "", /#C9A96E/);
+});
+
+test("dark chat fields lift off the sheet and keep a light, high-contrast border", () => {
+  for (const background of ["#111111", "#050505", "#16213E", "#2C3E50"]) {
+    const field = chatFieldChrome({
+      background,
+      foreground: "#F7F3EA",
+      accent: "#E2C27A",
+    });
+    assert.equal(isLight(field.fill), false);
+    assert.notEqual(field.fill.toLowerCase(), background.toLowerCase());
+    assert.ok(contrastRatio(field.fill, background) >= 1.8);
+    assert.ok(contrastRatio(field.border, field.fill) >= 4.5);
+    assert.ok(contrastRatio(field.placeholder, field.fill) >= 4.5);
+    assert.ok(contrastRatio(field.text, field.fill) >= 4.5);
+    assert.equal(field.accent.toLowerCase(), "#e2c27a");
+    assert.equal(field.icon.toLowerCase(), "#e2c27a");
+  }
 });

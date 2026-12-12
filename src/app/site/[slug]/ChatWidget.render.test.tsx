@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { chatSurface } from "./chat-widget-chrome";
 import { ChatWidget } from "./ChatWidget";
 
 (globalThis as Record<string, unknown>).React = React;
@@ -136,4 +137,51 @@ test("assistant bubbles render bold, lists, and safe links without raw asterisks
   assert.doesNotMatch(html, /javascript:/);
   assert.doesNotMatch(html, /<img/i);
   assert.match(html, /&lt;img/);
+});
+
+test("the open composer is a white field with a real border and a legible send button", () => {
+  const data = {
+    slug: "braidsbyslim",
+    business_name: "BraidsBySlim",
+    business_type: "braids" as const,
+    color_theme: "braids_midnight" as const,
+    template_variant: "maison",
+    services: [],
+  };
+  const html = renderToStaticMarkup(
+    <ChatWidget locale="en" initialOpen bookingMode="external_only" data={data} />,
+  );
+  const field = chatSurface(data).field;
+  assert.equal(field.fill, "#FFFFFF");
+  assert.match(html, /placeholder="Ask anything\.\.\."/);
+  assert.match(html, /placeholder:text-\[color:var\(--chat-placeholder\)\]/);
+  assert.match(html, new RegExp(`--chat-placeholder:${field.placeholder}`, "i"));
+  assert.match(html, /background:#FFFFFF/i);
+  assert.match(html, new RegExp(`border-color:${field.border}`, "i"));
+  assert.match(html, /border-width:1px/);
+  assert.doesNotMatch(html, /placeholder:opacity-50/);
+  const send = html.match(/<button[^>]*aria-label="Send"[^>]*>/)?.[0] ?? "";
+  assert.match(send, /opacity:1/);
+  assert.doesNotMatch(send, /opacity-40/);
+  assert.match(send, new RegExp(field.icon, "i"));
+});
+
+test("a dark sheet composer uses a lifted field instead of the sheet color", () => {
+  const data = {
+    slug: "braidsbyslim",
+    business_name: "BraidsBySlim",
+    business_type: "braids" as const,
+    color_theme: "braids_midnight" as const,
+    template_variant: "grand",
+    services: [],
+  };
+  const html = renderToStaticMarkup(
+    <ChatWidget locale="en" initialOpen bookingMode="external_only" data={data} />,
+  );
+  const surface = chatSurface(data);
+  assert.notEqual(surface.background.toLowerCase(), "#ffffff");
+  assert.notEqual(surface.field.fill.toLowerCase(), "#ffffff");
+  assert.notEqual(surface.field.fill.toLowerCase(), surface.background.toLowerCase());
+  assert.match(html, new RegExp(`background:${surface.field.fill}`, "i"));
+  assert.match(html, new RegExp(`border-color:${surface.field.border}`, "i"));
 });

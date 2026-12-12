@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { usePathname } from "next/navigation";
 import { ArrowUp, ChevronDown, MessageCircle, X } from "lucide-react";
 import type { BookingModePolicy } from "@/lib/admin-auth";
@@ -18,12 +18,14 @@ import type { ChatDepositSettings, WorkingHoursMap } from "@/lib/ai/chat-booking
 import type { ChatTurn } from "@/lib/ai/chat-access";
 import { consumeSseBuffer } from "@/lib/ai/chat-sse";
 import { ChatMarkdown } from "./ChatMarkdown";
-import { getColors } from "@/lib/templates/get-colors";
-import { ensureReadable, isLight, readableTextColor } from "@/lib/templates/contrast";
 import {
+  CHAT_FIELD_CLASS,
+  chatControlStyle,
+  chatSurface,
   launcherChrome,
   pinChatSheetScroll,
   sheetFrameFromViewport,
+  type ChatFieldChrome,
   type LauncherChrome,
   type SheetFrame,
 } from "./chat-widget-chrome";
@@ -50,6 +52,7 @@ interface ChatSurface {
   raised: string;
   line: string;
   chipBorder: string;
+  field: ChatFieldChrome;
 }
 
 const EMPTY_BLOCKED_DATES: string[] = [];
@@ -164,6 +167,7 @@ export function ChatWidget({
   const [messages, setMessages] = useState<ChatTurn[]>(initialMessages);
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [composerFocused, setComposerFocused] = useState(false);
   const [compact, setCompact] = useState(() => {
     if (typeof window === "undefined") return true;
     return window.matchMedia("(max-width: 767px)").matches;
@@ -194,6 +198,10 @@ export function ChatWidget({
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
   }, []);
+
+  useEffect(() => {
+    if (!open) setComposerFocused(false);
+  }, [open]);
 
   useEffect(() => {
     if (open) {
@@ -435,8 +443,8 @@ export function ChatWidget({
             }}
           >
             <div
-              className="flex items-end gap-2 rounded-full py-1.5 pl-4 pr-1.5"
-              style={{ background: surface.raised }}
+              className="flex items-end gap-2 rounded-full py-1.5 pl-4 pr-1.5 transition-[border-color,box-shadow] duration-150"
+              style={chatControlStyle(surface.field, composerFocused) as CSSProperties}
             >
               <label className="sr-only" htmlFor={`${panelId}-input`}>
                 {copy.placeholder}
@@ -449,14 +457,15 @@ export function ChatWidget({
                 disabled={streaming}
                 placeholder={compact ? copy.placeholderShort : copy.placeholder}
                 enterKeyHint="send"
-                className="max-h-24 min-h-11 flex-1 resize-none bg-transparent py-2.5 text-base leading-snug outline-none placeholder:opacity-50 md:placeholder:text-inherit"
-                style={{ color: surface.foreground }}
+                className={`max-h-24 min-h-11 flex-1 resize-none bg-transparent py-2.5 text-base leading-snug ${CHAT_FIELD_CLASS}`}
                 onChange={(event) => setDraft(event.target.value)}
                 onFocus={() => {
+                  setComposerFocused(true);
                   // iOS scrolls the visual viewport to reveal a focused field.
                   // The sheet is already pinned to that viewport, so undo the jump.
                   pinChatSheetScroll();
                 }}
+                onBlur={() => setComposerFocused(false)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey) {
                     event.preventDefault();
@@ -468,10 +477,10 @@ export function ChatWidget({
                 type="submit"
                 aria-label={copy.send}
                 disabled={streaming || !draft.trim()}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full disabled:opacity-40"
-                style={{ background: surface.primary, color: surface.onPrimary }}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-solid disabled:cursor-not-allowed"
+                style={sendButtonStyle(surface, draft.trim().length > 0 && !streaming)}
               >
-                <ArrowUp className="h-4 w-4" />
+                <ArrowUp className="h-4 w-4" strokeWidth={2.5} />
               </button>
             </div>
             <p className="mt-2 hidden text-center text-[11px] opacity-60 md:block">{copy.powered}</p>
@@ -750,45 +759,22 @@ function BookLink({
   );
 }
 
-function chatSurface(data: PreviewData): ChatSurface {
-  const colors = getColors(data);
-  const template = templateName(data);
-  const themeIsDark = !isLight(colors.background);
-  const dark = themeIsDark || template === "grand" || template === "runway";
-  const background = dark ? (themeIsDark ? colors.background : "#111111") : colors.background;
-  const foreground = ensureReadable(
-    dark && !themeIsDark ? "#F7F3EA" : colors.foreground,
-    background,
-  );
-  const primary = colors.primary;
-  const raised = dark ? "#1C1C1C" : colors.muted;
+function sendButtonStyle(surface: ChatSurface, ready: boolean): CSSProperties {
+  if (ready) {
+    return {
+      background: surface.primary,
+      color: surface.onPrimary,
+      borderColor: surface.primary,
+      opacity: 1,
+      boxShadow: `0 0 0 3px ${surface.field.accentRing}`,
+    };
+  }
   return {
-    background,
-    foreground,
-    primary,
-    onPrimary: readableTextColor(primary),
-    raised,
-    line: withAlpha(foreground, 0.12),
-    chipBorder: withAlpha(primary, dark ? 0.55 : 0.45),
+    background: surface.field.fill,
+    color: surface.field.icon,
+    borderColor: surface.field.border,
+    opacity: 1,
   };
-}
-
-function templateName(data: PreviewData): string {
-  const copy = data.generated_copy as unknown as Record<string, unknown> | undefined;
-  const settings = copy?.section_settings as { template_override?: unknown } | undefined;
-  const override = settings?.template_override;
-  if (typeof override === "string" && override.trim()) return override;
-  return data.template_variant || "classic";
-}
-
-function withAlpha(hex: string, alpha: number): string {
-  const h = hex.replace("#", "");
-  if (h.length !== 6) return hex;
-  const r = Number.parseInt(h.slice(0, 2), 16);
-  const g = Number.parseInt(h.slice(2, 4), 16);
-  const b = Number.parseInt(h.slice(4, 6), 16);
-  if ([r, g, b].some((channel) => Number.isNaN(channel))) return hex;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 function avatarUrl(data: PreviewData): string | null {
