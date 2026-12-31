@@ -12,6 +12,8 @@ export interface Tenant {
   site_published: boolean;
   subscription_status: string;
   is_demo: boolean;
+  plan: string | null;
+  ai_chat_enabled: boolean;
   go_live_checklist?: Record<string, string> | null;
   created_at: string;
 }
@@ -27,7 +29,11 @@ export async function getTenants(): Promise<Tenant[]> {
     console.error("Failed to fetch tenants:", error);
     return [];
   }
-  return (data || []) as Tenant[];
+  return (data || []).map((row) => ({
+    ...(row as Tenant),
+    plan: typeof row.plan === "string" ? row.plan : null,
+    ai_chat_enabled: row.ai_chat_enabled === true,
+  }));
 }
 
 /**

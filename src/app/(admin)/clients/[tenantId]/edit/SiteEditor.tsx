@@ -30,6 +30,7 @@ import { buildSocialLinksPayload, socialLinkToDisplayValue } from "@/lib/social-
 import { persistedServiceDescription } from "@/lib/service-description";
 import { normalizePendingBookingSnapshot } from "@/lib/pending-booking-settings";
 import { DuplicatePreviewButton } from "@/app/(admin)/previews/DuplicatePreviewButton";
+import { AiChatToggle } from "@/app/(admin)/_components/AiChatToggle";
 
 export interface SiteEditorProps {
   tenant: Record<string, unknown>;
@@ -1520,6 +1521,22 @@ export function SiteEditor({ tenant, preview, initialDeposit }: SiteEditorProps)
               </div>
             </div>
           </section>
+
+          {isRealTenant && (
+            <AiChatToggle
+              tenantId={tenantId}
+              businessName={businessName}
+              enabled={tenant.ai_chat_enabled === true}
+              isDemo={tenant.is_demo === true}
+              plan={typeof tenant.plan === "string" ? tenant.plan : null}
+              subscriptionStatus={
+                typeof tenant.subscription_status === "string"
+                  ? tenant.subscription_status
+                  : null
+              }
+              variant="settings"
+            />
+          )}
 
           {isRealTenant && (
             <section className="rounded-xl border bg-white p-6">
