@@ -26,6 +26,7 @@ import { HomeServicesContentEditor } from "./HomeServicesContentEditor";
 import { validateHomeServicesEditorConfig, type HomeServicesEditorError } from "@/lib/home-services/editor-validation";
 import { ServiceImageControl } from "./ServiceImageControl";
 import { DuplicatePreviewButton } from "@/app/(admin)/previews/DuplicatePreviewButton";
+import { AiChatToggle } from "@/app/(admin)/_components/AiChatToggle";
 
 type LocaleCopyDraft = {
   hero_headline: string;
@@ -1104,6 +1105,26 @@ export function HomeServicesSiteEditor({ tenant, preview }: SiteEditorProps) {
 
       {activeTab === "edit" ? (
         <div className="space-y-6">
+          {tenantId && !tenantId.startsWith("preview-") && (
+            <AiChatToggle
+              tenantId={tenantId}
+              businessName={
+                typeof tenant.business_name === "string"
+                  ? tenant.business_name
+                  : draft.business_name
+              }
+              enabled={tenant.ai_chat_enabled === true}
+              isDemo={tenant.is_demo === true}
+              plan={typeof tenant.plan === "string" ? tenant.plan : null}
+              subscriptionStatus={
+                typeof tenant.subscription_status === "string"
+                  ? tenant.subscription_status
+                  : null
+              }
+              variant="settings"
+            />
+          )}
+
           <BusinessBasicsSection draft={draft} onChange={setDraft} />
           <ThemeSection draft={draft} onChange={setDraft} />
 

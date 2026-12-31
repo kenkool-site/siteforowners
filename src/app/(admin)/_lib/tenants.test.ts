@@ -15,6 +15,8 @@ function tenant(overrides: Partial<Tenant>): Tenant {
     site_published: true,
     subscription_status: "trialing",
     is_demo: true,
+    plan: "site",
+    ai_chat_enabled: false,
     created_at: "2026-06-01T00:00:00Z",
     ...overrides,
   };

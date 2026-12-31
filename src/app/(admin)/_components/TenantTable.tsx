@@ -1,5 +1,6 @@
 import { ClientActions } from "../clients/ClientActions";
 import { GoLiveChecklist } from "../clients/GoLiveChecklist";
+import { AiChatToggle } from "./AiChatToggle";
 import type { Tenant } from "../_lib/tenants";
 import type { ManualState } from "@/lib/go-live-checklist";
 
@@ -58,6 +59,7 @@ export function TenantTable({
             <tr className="border-b bg-gray-50 text-left text-xs font-medium uppercase tracking-wider text-gray-500">
               <th className="px-5 py-3">Business</th>
               <th className="px-5 py-3">Status</th>
+              <th className="px-5 py-3">AI chat</th>
               {goLive && <th className="px-5 py-3">Go-live</th>}
               <th className="px-5 py-3">Since</th>
               <th className="px-5 py-3">Site</th>
@@ -84,6 +86,16 @@ export function TenantTable({
                   </td>
                   <td className="px-5 py-4">
                     {statusBadge(tenant.subscription_status)}
+                  </td>
+                  <td className="px-5 py-4">
+                    <AiChatToggle
+                      tenantId={tenant.id}
+                      businessName={tenant.business_name}
+                      enabled={tenant.ai_chat_enabled}
+                      isDemo={tenant.is_demo}
+                      plan={tenant.plan}
+                      subscriptionStatus={tenant.subscription_status}
+                    />
                   </td>
                   {goLive && (
                     <td className="px-5 py-4">
@@ -145,6 +157,19 @@ export function TenantTable({
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
                   {statusBadge(tenant.subscription_status)}
+                  <div className="flex flex-col items-end gap-1">
+                    <span className="text-[10px] font-medium uppercase tracking-wider text-gray-400">
+                      AI chat
+                    </span>
+                    <AiChatToggle
+                      tenantId={tenant.id}
+                      businessName={tenant.business_name}
+                      enabled={tenant.ai_chat_enabled}
+                      isDemo={tenant.is_demo}
+                      plan={tenant.plan}
+                      subscriptionStatus={tenant.subscription_status}
+                    />
+                  </div>
                   {goLive && gl && (
                     <GoLiveChecklist
                       key={tenant.id}
